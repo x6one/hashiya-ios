@@ -1,0 +1,25 @@
+name: Register Qatta app identifier
+on:
+  push:
+    branches: ['release/qatta-registration']
+permissions:
+  contents: read
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Register the requested Qatta application identity
+        env:
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node QattaRegistration/register.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qatta-App-Identifier
+          path: QattaRegistration/result.json
+          if-no-files-found: error

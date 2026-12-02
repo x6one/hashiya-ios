@@ -23,3 +23,18 @@ jobs:
           name: Qatta-App-Identifier
           path: QattaRegistration/result.json
           if-no-files-found: error
+      - name: Read public metadata of the existing signing certificate
+        env:
+          QATTA_P12: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          QATTA_P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64,os,subprocess,tempfile
+          from pathlib import Path
+          with tempfile.TemporaryDirectory() as folder:
+            p=Path(folder)/'signing.p12';p.write_bytes(base64.b64decode(os.environ['QATTA_P12']));p.chmod(0o600)
+            certificate=Path(folder)/'certificate.pem'
+            r=subprocess.run(['openssl','pkcs12','-in',str(p),'-passin','env:QATTA_P12_PASSWORD','-clcerts','-nokeys','-out',str(certificate)],capture_output=True)
+            if r.returncode:raise RuntimeError('Could not inspect existing public signing certificate')
+            subprocess.run(['openssl','x509','-in',str(certificate),'-noout','-serial','-enddate','-subject','-fingerprint','-sha256'],check=True)
+          PY

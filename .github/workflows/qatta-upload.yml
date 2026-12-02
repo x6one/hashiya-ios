@@ -1,0 +1,62 @@
+name: Upload verified Qatta 2.0.0 to App Store Connect
+on:
+  push:
+    branches: ['release/qatta-upload']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: qatta-upload-2-0-0-5
+  cancel-in-progress: false
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+      - uses: actions/download-artifact@v4
+        with:
+          name: Qatta-AppStore-Signed
+          run-id: 46903984411
+          github-token: ${{ github.token }}
+          path: verified-candidate
+      - name: Find and verify candidate provenance
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          p=Path('verified-candidate')
+          ipas=list(p.rglob('Qatta-2.0.0-AppStore.ipa'));reports=list(p.rglob('distribution-report.json'))
+          assert len(ipas)==len(reports)==1
+          r=json.loads(reports[0].read_text())
+          assert r['source_commit']=='879fb61e6aeda033db20521ad8a4b427a338fae4'
+          assert r['canonical_app_source']=='291e066e9fbad0a700e58ec0ae9db2a4cb20d236'
+          assert r['code_signed'] is True and r['version']=='2.0.0' and r['build']=='5'
+          assert hashlib.sha256(ipas[0].read_bytes()).hexdigest()==r['sha256']
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+            f.write('QATTA_SIGNED_IPA='+str(ipas[0].resolve())+'\n')
+            f.write('QATTA_DISTRIBUTION_REPORT='+str(reports[0].resolve())+'\n')
+          print('Verified signed artifact and source revision')
+          PY
+      - name: Verify app target and upload signed build
+        env:
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          QATTA_EXPECTED_SOURCE: 879fb61e6aeda033db20521ad8a4b427a338fae4
+          QATTA_CONFIRMED_APP_RECORD: QattaRelease/confirmed-app.json
+          QATTA_CONFIRMED_STORE_NAME: دفتر القطه
+        run: |
+          node QattaRelease/verify-upload-target.mjs
+          python3 QattaRelease/upload_appstore.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Qatta-AppStore-Upload-Receipt
+          path: qatta-upload-receipt.json
+          if-no-files-found: warn
+          retention-days: 30

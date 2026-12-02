@@ -1,0 +1,13 @@
+import {createPrivateKey,sign} from 'node:crypto';
+import {readFileSync,writeFileSync} from 'node:fs';
+const target=JSON.parse(readFileSync('QattaRelease/confirmed-app.json','utf8'));
+const key=createPrivateKey(Buffer.from(process.env.ASC_PRIVATE_KEY_BASE64,'base64'));
+const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
+const now=Math.floor(Date.now()/1000);
+const input=enc({alg:'ES256',kid:process.env.ASC_KEY_ID,typ:'JWT'})+'.'+enc({iss:process.env.ASC_ISSUER_ID,iat:now,exp:now+600,aud:'appstoreconnect-v1'});
+const jwt=input+'.'+sign('sha256',Buffer.from(input),{key,dsaEncoding:'ieee-p1363'}).toString('base64url');
+const r=await fetch('https://api.appstoreconnect.apple.com/v1/apps/'+target.id,{headers:{Authorization:'Bearer '+jwt}});
+if(!r.ok)throw Error('Cannot verify App Store record: HTTP '+r.status);
+const {data}=await r.json();
+if(data.id!==target.id||data.attributes.bundleId!==target.bundleId||data.attributes.name!==target.name||!target.ownerNameConfirmation)throw Error('App Store target does not match owner-confirmed name');
+console.log('Verified owner-confirmed App Store target '+target.id);

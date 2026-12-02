@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:daftar_qatta/ledger.dart';
 import 'package:daftar_qatta/main.dart';
+import 'package:daftar_qatta/notebook.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -45,19 +46,30 @@ void main() {
         Member('6', 'عضو سادس', start),
       ],
     );
+    book.setMemberAmount('1', start, 50000);
+    book.setMemberAmount('2', start, 20000);
     for (final member in book.members) {
       book.collect(member.id, [
         for (int k = start; k < m; k++)
           if (member.id != '2' || k != start + 3) k,
       ]);
     }
-    for (final id in ['1', '2', '3']) {
-      book.collect(id, [m]);
-    }
+    book.collect('1', [m]);
+    book.recordPayment('2', [m], 5000);
+    book.recordPayment('3', [m], 20000, policy: ExcessPolicy.advance);
     book.entries.add(
       Entry('expense', 22500, DateTime.now(), note: 'مستلزمات اللقاء'),
     );
-    final store = MemoryStore()..value = book.encode();
+    final trip = Ledger(
+      'قطّة الرحلة',
+      120000,
+      {m: 30000},
+      members: [Member('t1', 'عضو رحلة', m), Member('t2', 'عضو إضافي', m)],
+    );
+    final store = MemoryStore()
+      ..value = Notebook(
+        groups: [QattaGroup('friends', book), QattaGroup('trip', trip)],
+      ).encode();
     await t.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('store-capture'),
@@ -93,12 +105,20 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    await capture('00-groups');
+    await tap(find.text('مجموعة الأصدقاء'));
     await capture('01-collection');
     await tap(find.text('عضو ثانٍ'));
     await capture('02-member');
     await tap(find.text('السجل الشهري للعضو'));
     await capture('03-history');
     await tap(find.byTooltip('الرجوع'));
+    await tap(find.text('دفعة إضافية أو مقدّمة'));
+    await t.enterText(find.byType(TextFormField), '٣٥٠');
+    await t.pumpAndSettle();
+    await tap(find.text('دفعة مقدّمة للشهور القادمة'));
+    await capture('08-payment');
+    await tap(find.text('إلغاء'));
     await tap(find.byTooltip('الرجوع'));
     await tap(find.text('معاينة ومشاركة كشف الشهر'));
     await capture('04-statement');
@@ -116,7 +136,7 @@ void main() {
     );
     await t.pumpAndSettle();
     await capture('07-welcome');
-    await tap(find.text('الخصوصية والدعم'));
+    await tap(find.byTooltip('الخصوصية والدعم'));
     expect(find.text('السياسة الكاملة'), findsOneWidget);
     await tap(find.text('إغلاق'));
   });

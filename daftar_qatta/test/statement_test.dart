@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 import 'package:daftar_qatta/design.dart';
 import 'package:daftar_qatta/ledger.dart';
-import 'package:daftar_qatta/main.dart';
 import 'package:daftar_qatta/statement.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -112,7 +111,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
       final store = MemoryStore()..value = sample().encode();
-      await t.pumpWidget(DaftarApp(storage: store));
+      await t.pumpWidget(LedgerTestApp(storage: store));
       await t.pumpAndSettle();
       await tap(t, find.text('عضو سدّد الشهر وعليه متأخرات'));
       await tap(t, find.byKey(const ValueKey('settle-all')));

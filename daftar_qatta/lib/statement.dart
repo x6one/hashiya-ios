@@ -7,25 +7,37 @@ import 'design.dart';
 import 'ledger.dart';
 import 'storage.dart';
 
-enum MonthStatus { paid, unpaid, notDue }
+enum MonthStatus { paid, partial, unpaid, notDue }
 
 class StatementMember {
   StatementMember(Ledger book, Member person, int month)
     : name = person.name,
-      status = book.paid(person.id, month) != null
+      dueAmount = book.isDue(person, month) ? book.amountFor(person, month) : 0,
+      receivedAmount = book.credited(person.id, month),
+      extraAmount = book.entries
+          .where((e) => e.member == person.id && e.month == month && e.extra)
+          .fold<int>(0, (s, e) => s + e.amount),
+      remainingAmount = book.remaining(person, month),
+      status = book.settled(person, month)
           ? MonthStatus.paid
           : book.isDue(person, month)
-          ? MonthStatus.unpaid
+          ? (book.credited(person.id, month) > 0
+                ? MonthStatus.partial
+                : MonthStatus.unpaid)
           : MonthStatus.notDue,
       unpaid = List.unmodifiable(book.outstanding(person, month)),
       previous = List.unmodifiable(book.outstanding(person, month - 1)),
       previousAmount = book
           .outstanding(person, month - 1)
-          .fold<int>(0, (sum, m) => sum + book.rate(m));
+          .fold<int>(0, (sum, m) => sum + book.remaining(person, m));
   final String name;
   final MonthStatus status;
   final List<int> unpaid, previous;
-  final int previousAmount;
+  final int previousAmount,
+      dueAmount,
+      receivedAmount,
+      remainingAmount,
+      extraAmount;
   bool get hasDues => unpaid.isNotEmpty;
 }
 
@@ -36,6 +48,7 @@ class StatementData {
     this.issuedAt,
     this.collected,
     this.expected,
+    this.remaining,
     this.members,
   );
   factory StatementData.fromLedger(
@@ -50,6 +63,7 @@ class StatementData {
       issuedAt ?? DateTime.now(),
       book.collected(month),
       book.expected(month),
+      book.remainingTotal(month),
       List.unmodifiable([
         for (final person in book.members)
           if (person.active(month) ||
@@ -60,7 +74,7 @@ class StatementData {
     );
   }
   final String group;
-  final int month, collected, expected;
+  final int month, collected, expected, remaining;
   final DateTime issuedAt;
   final List<StatementMember> members;
   static const membersPerPage = 6;
@@ -101,7 +115,7 @@ class StatementPage extends StatelessWidget {
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'دفتر القطّة',
+                      'دفتر القطه',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -152,10 +166,7 @@ class StatementPage extends StatelessWidget {
                       color: Colors.white24,
                     ),
                     Expanded(
-                      child: _ReportAmount(
-                        'متبقي الشهر',
-                        data.expected - data.collected,
-                      ),
+                      child: _ReportAmount('متبقي الشهر', data.remaining),
                     ),
                   ],
                 ),
@@ -266,6 +277,15 @@ class StatementPage extends StatelessWidget {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'المطلوب ${cash(person.dueAmount)} · المحصّل ${cash(person.receivedAmount)} · المتبقي ${cash(person.remainingAmount)} ر.ق${person.extraAmount > 0 ? ' · زيادة ${cash(person.extraAmount)} ر.ق' : ''}',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: muted,
+                          height: 1.8,
+                        ),
+                      ),
                       if (person.previous.isNotEmpty) ...[
                         const SizedBox(height: 7),
                         Text(
@@ -369,6 +389,7 @@ class _MonthBadge extends StatelessWidget {
             child: Text(
               switch (status) {
                 MonthStatus.paid => 'مسدّد',
+                MonthStatus.partial => 'سداد جزئي',
                 MonthStatus.unpaid => 'غير مسدّد',
                 MonthStatus.notDue => 'غير مستحق',
               },

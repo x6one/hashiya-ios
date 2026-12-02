@@ -54,7 +54,7 @@ jobs:
         with:
           name: Qatta-AppStore-Signed
           path: |
-            QattaRelease/output/Qatta-1.2.1-AppStore.ipa
+            QattaRelease/output/Qatta-2.0.0-AppStore.ipa
             QattaRelease/output/distribution-report.json
             QattaRelease/output/SHA256SUMS
             QattaRelease/apple-registration.json

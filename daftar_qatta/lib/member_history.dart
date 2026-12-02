@@ -30,7 +30,7 @@ class _MemberHistoryState extends State<MemberHistory> {
           height: 330,
           child: YearPicker(
             firstDate: DateTime(2000),
-            lastDate: DateTime(thisMonth ~/ 12, 12, 31),
+            lastDate: DateTime(lastYear, 12, 31),
             selectedDate: DateTime(year),
             onChanged: (date) => Navigator.pop(ctx, date.year),
           ),
@@ -40,44 +40,64 @@ class _MemberHistoryState extends State<MemberHistory> {
     if (chosen != null && mounted) setState(() => year = chosen);
   }
 
+  int get lastYear => widget
+      .readBook()
+      .entries
+      .where((e) => e.member == widget.id)
+      .fold(thisMonth ~/ 12, (y, e) => e.month! ~/ 12 > y ? e.month! ~/ 12 : y);
   void details(Ledger book, int month) {
-    final person = book.person(widget.id);
-    final payment = book.paid(widget.id, month);
-    final due = book.isDue(person, month) && month <= thisMonth;
+    final p = book.person(widget.id);
+    final list = book.entries
+        .where((e) => e.member == widget.id && e.month == month)
+        .toList();
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       useSafeArea: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(ctx).height * .72,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
             children: [
               Text(
                 monthLabel(month),
                 style: Theme.of(ctx).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
-              Text(person.name, style: const TextStyle(color: muted)),
+              Text(p.name, style: const TextStyle(color: muted)),
               const SizedBox(height: 18),
               Text(
-                payment != null
+                book.settled(p, month)
                     ? 'دفعة مسجّلة'
-                    : due
-                    ? 'مستحق غير مسدّد'
+                    : book.credited(p.id, month) > 0
+                    ? 'سداد جزئي'
                     : month > thisMonth
                     ? 'شهر قادم'
+                    : book.isDue(p, month)
+                    ? 'مستحق غير مسدّد'
                     : 'غير مستحق',
-                style: const TextStyle(fontWeight: FontWeight.w500),
               ),
-              if (payment != null || due)
-                Money(payment?.amount ?? book.rate(month), size: 32),
-              if (payment != null)
-                Text(
-                  'تاريخ استلام الدفعة\n${ar(payment.at.day)} ${monthLabel(monthOf(payment.at))} · ${ar(payment.at.hour.toString().padLeft(2, '0'))}:${ar(payment.at.minute.toString().padLeft(2, '0'))}',
-                  style: const TextStyle(color: muted, height: 1.9),
+              if (book.isDue(p, month)) ...[
+                Text('المطلوب ${cash(book.amountFor(p, month))} ر.ق'),
+                Text('المسدّد ${cash(book.credited(p.id, month))} ر.ق'),
+                Text('المتبقي ${cash(book.remaining(p, month))} ر.ق'),
+              ],
+              for (final e in list)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    e.extra
+                        ? 'مساهمة إضافية'
+                        : e.transferred
+                        ? 'دفعة مرحّلة'
+                        : 'تاريخ استلام الدفعة',
+                  ),
+                  subtitle: Text(
+                    '${ar(e.at.day)} ${monthLabel(monthOf(e.at))} · ${ar(e.at.hour.toString().padLeft(2, '0'))}:${ar(e.at.minute.toString().padLeft(2, '0'))}',
+                  ),
+                  trailing: Money(e.amount, size: 21),
                 ),
               const SizedBox(height: 18),
               FilledButton(
@@ -106,9 +126,10 @@ class _MemberHistoryState extends State<MemberHistory> {
             filter == 0 ||
             (filter == 1
                 ? book.paid(widget.id, m) != null
-                : m <= thisMonth &&
-                      book.isDue(person, m) &&
-                      book.paid(widget.id, m) == null),
+                : book.remaining(person, m) > 0 &&
+                      (filter == 2
+                          ? book.credited(person.id, m) > 0
+                          : m <= thisMonth)),
       );
       return AppBackdrop(
         child: Scaffold(
@@ -151,7 +172,7 @@ class _MemberHistoryState extends State<MemberHistory> {
                     ),
                     IconButton(
                       tooltip: 'السنة التالية',
-                      onPressed: year < thisMonth ~/ 12
+                      onPressed: year < lastYear
                           ? () => setState(() => year++)
                           : null,
                       icon: const Icon(Icons.chevron_left_rounded),
@@ -163,7 +184,9 @@ class _MemberHistoryState extends State<MemberHistory> {
               BalanceCard(
                 caption: 'دفعات أشهر سنة ${ar(year)}',
                 amount: receipts.fold(0, (sum, e) => sum + e.amount),
-                footer: Text('${ar(receipts.length)} أشهر مسدّدة'),
+                footer: Text(
+                  '${ar(months.where((m) => book.settled(person, m)).length)} أشهر مسدّدة',
+                ),
               ),
               const SizedBox(height: 20),
               Wrap(
@@ -173,6 +196,7 @@ class _MemberHistoryState extends State<MemberHistory> {
                   for (final (index, label) in [
                     'الكل',
                     'مسدّد',
+                    'سداد جزئي',
                     'غير مسدّد',
                   ].indexed)
                     GlassAction(
@@ -201,9 +225,12 @@ class _MemberHistoryState extends State<MemberHistory> {
   );
   Widget historyRow(Ledger book, Member person, int m) {
     final payment = book.paid(widget.id, m);
-    final due = m <= thisMonth && book.isDue(person, m) && payment == null;
+    final due = m <= thisMonth && book.remaining(person, m) > 0;
+    final partial = book.credited(person.id, m) > 0 && payment == null;
     final label = payment != null
         ? 'مسدّد'
+        : partial
+        ? 'سداد جزئي'
         : due
         ? 'غير مسدّد'
         : m > thisMonth
@@ -224,10 +251,10 @@ class _MemberHistoryState extends State<MemberHistory> {
       subtitle: Text(
         payment != null
             ? 'مسدّد · استُلمت ${ar(payment.at.day)} ${monthLabel(monthOf(payment.at))}'
-            : label,
+            : '$label${partial ? ' · سدّد ${cash(book.credited(person.id, m))} ر.ق' : ''}',
       ),
       trailing: payment != null || due
-          ? Money(payment?.amount ?? book.rate(m), size: 19)
+          ? Money(payment?.amount ?? book.remaining(person, m), size: 19)
           : const Icon(Icons.chevron_left_rounded, size: 18),
     );
   }

@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:daftar_qatta/design.dart';
 import 'package:daftar_qatta/ledger.dart';
-import 'package:daftar_qatta/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -78,7 +77,7 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: const ValueKey('capture'),
-          child: DaftarApp(storage: store),
+          child: LedgerTestApp(storage: store),
         ),
       );
       await t.pumpAndSettle();
@@ -98,6 +97,7 @@ void main() {
       expect(saved.balance, 320000);
       await tap(t, find.byKey(ValueKey('member-month-${oldYear * 12 + 2}')));
       await tap(t, find.text('تسجيل الدفعة · ١٠٠ ر.ق'));
+      await tap(t, find.text('تأكيد الاستلام'));
       saved = Ledger.decode(store.value!);
       expect(saved.balance, 330000);
       expect(saved.paid('1', oldYear * 12 + 2), isNotNull);
@@ -124,7 +124,7 @@ void main() {
     await t.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('capture'),
-        child: DaftarApp(storage: store),
+        child: LedgerTestApp(storage: store),
       ),
     );
     await t.pumpAndSettle();
@@ -138,7 +138,7 @@ void main() {
     await t.pumpWidget(
       RepaintBoundary(
         key: const ValueKey('capture'),
-        child: DaftarApp(storage: store),
+        child: LedgerTestApp(storage: store),
       ),
     );
     await t.pump(const Duration(milliseconds: 700));
@@ -149,7 +149,7 @@ void main() {
   });
 
   testWidgets('reduced motion skips the opening overlay', (t) async {
-    await t.pumpWidget(DaftarApp(storage: MemoryStore()));
+    await t.pumpWidget(LedgerTestApp(storage: MemoryStore()));
     await t.pumpAndSettle();
     expect(find.byType(BrandMark), findsOneWidget);
     expect(find.text('إنشاء دفتر جديد'), findsOneWidget);

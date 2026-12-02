@@ -384,7 +384,7 @@ class BrandMark extends StatelessWidget {
   final double size, progress;
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'شعار قطه',
+    label: 'شعار دفتر القطه',
     image: true,
     child: Container(
       width: size,
@@ -520,7 +520,7 @@ class _LaunchRevealState extends State<LaunchReveal>
                                 1,
                               ),
                               child: const Text(
-                                'قطه',
+                                'دفتر القطه',
                                 style: TextStyle(
                                   fontFamily: 'Rubik',
                                   decoration: TextDecoration.none,

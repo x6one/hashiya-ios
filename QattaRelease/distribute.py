@@ -57,16 +57,16 @@ def main():
    apps=list((verify/'Payload').glob('*.app'));assert len(apps)==1
    built=apps[0];meta=plistlib.loads((built/'Info.plist').read_bytes())
    assert meta['CFBundleIdentifier']==BUNDLE and meta['UIDeviceFamily']==[1]
-   assert meta['CFBundleDisplayName']=='قطه' and meta['CFBundleShortVersionString']=='1.2.1' and meta['CFBundleVersion']=='4'
+   assert meta['CFBundleDisplayName']=='دفتر القطه' and meta['CFBundleShortVersionString']=='2.0.0' and meta['CFBundleVersion']=='5'
    assert int(re.search(r'\d+',meta['DTSDKName']).group())>=26
    run(['codesign','--verify','--deep','--strict',str(built)],'Verify IPA signature')
    signed=plistlib.loads(run(['codesign','-d','--entitlements',':-',str(built)],'Verify entitlements',capture=True))
    assert signed['application-identifier']==prefix+'.'+BUNDLE and signed['get-task-allow'] is False
    run(['xcrun','lipo',str(built/meta['CFBundleExecutable']),'-verify_arch','arm64'],'Verify device architecture')
    sha=hashlib.sha256(ipas[0].read_bytes()).hexdigest()
-   report={'source_commit':os.environ['GITHUB_SHA'],'canonical_app_source':'ed734401425a269cd8b338e27ad823f45b403331','bundle_id':BUNDLE,'version':'1.2.1','build':'4','team':TEAM,'sdk':meta['DTSDKName'],'code_signed':True,'sha256':sha,'upload_accepted':False,'app_store_review_submitted':False,'installation':'App Store distribution. Requires TestFlight or App Store processing; not for direct GBox installation.'}
+   report={'source_commit':os.environ['GITHUB_SHA'],'canonical_app_source':'291e066e9fbad0a700e58ec0ae9db2a4cb20d236','bundle_id':BUNDLE,'version':'2.0.0','build':'5','team':TEAM,'sdk':meta['DTSDKName'],'code_signed':True,'sha256':sha,'upload_accepted':False,'app_store_review_submitted':False,'installation':'App Store distribution. Requires TestFlight or App Store processing; not for direct GBox installation.'}
    (out/'distribution-report.json').write_text(json.dumps(report,indent=2))
-   destination=out/'Qatta-1.2.1-AppStore.ipa';shutil.copy2(ipas[0],destination)
+   destination=out/'Qatta-2.0.0-AppStore.ipa';shutil.copy2(ipas[0],destination)
    (out/'SHA256SUMS').write_text(sha+'  '+destination.name+'\n')
   finally:
    os.chdir(root)

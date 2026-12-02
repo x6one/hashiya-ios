@@ -16,6 +16,9 @@ class MemberPage extends StatefulWidget {
     required this.onPay,
     required this.onOptions,
     this.editInitially = false,
+    this.readOnly = false,
+    this.onSettle,
+    this.onAmount,
   });
   final String id;
   final ValueListenable<int> changes;
@@ -23,7 +26,9 @@ class MemberPage extends StatefulWidget {
   final Future<bool> Function(void Function(Ledger)) onChange;
   final Future<void> Function(String, List<int>) onPay;
   final Future<void> Function(Member) onOptions;
-  final bool editInitially;
+  final bool editInitially, readOnly;
+  final Future<void> Function(String, List<int>)? onSettle;
+  final Future<void> Function(Member)? onAmount;
   @override
   State<MemberPage> createState() => _MemberPageState();
 }
@@ -86,8 +91,8 @@ class _MemberPageState extends State<MemberPage> {
   }
 
   Future<void> save() async {
-    setState(() => busy = true);
     if (editing) {
+      setState(() => busy = true);
       final success = await widget.onChange((b) {
         for (final y in changedYears) {
           b.setDueMonths(
@@ -124,7 +129,7 @@ class _MemberPageState extends State<MemberPage> {
     if (busy || confirming) return;
     final due = book.outstanding(person, thisMonth);
     if (due.isEmpty) return;
-    final total = due.fold<int>(0, (sum, m) => sum + book.rate(m));
+    final total = due.fold<int>(0, (sum, m) => sum + book.remaining(person, m));
     confirming = true;
     try {
       final accepted = await confirm(
@@ -136,7 +141,7 @@ class _MemberPageState extends State<MemberPage> {
       if (accepted && mounted) {
         setState(() => busy = true);
         HapticFeedback.mediumImpact();
-        await widget.onPay(widget.id, due);
+        await (widget.onSettle ?? widget.onPay)(widget.id, due);
         if (mounted) setState(() => selectedPayments.clear());
       }
     } finally {
@@ -194,12 +199,15 @@ class _MemberPageState extends State<MemberPage> {
   @override
   Widget build(BuildContext context) {
     final due = book.outstanding(person, thisMonth);
-    final total = due.fold<int>(0, (s, m) => s + book.rate(m));
+    final total = due.fold<int>(0, (s, m) => s + book.remaining(person, m));
     final paid = book.entries
         .where((e) => e.member == widget.id)
         .toList()
         .reversed;
-    final amount = selectedPayments.fold<int>(0, (s, m) => s + book.rate(m));
+    final amount = selectedPayments.fold<int>(
+      0,
+      (s, m) => s + book.remaining(person, m),
+    );
     return PopScope(
       canPop: !busy && changedYears.isEmpty,
       onPopInvokedWithResult: (didPop, result) {
@@ -249,7 +257,7 @@ class _MemberPageState extends State<MemberPage> {
                 IconButton(
                   tooltip: 'خيارات العضو',
                   icon: const Icon(Icons.more_horiz_rounded),
-                  onPressed: busy ? null : options,
+                  onPressed: busy || widget.readOnly ? null : options,
                 ),
               ],
             ),
@@ -265,6 +273,7 @@ class _MemberPageState extends State<MemberPage> {
                   child: FilledButton(
                     onPressed:
                         busy ||
+                            widget.readOnly ||
                             (editing
                                 ? changedYears.isEmpty
                                 : selectedPayments.isEmpty)
@@ -303,7 +312,7 @@ class _MemberPageState extends State<MemberPage> {
                       children: [
                         Text('${ar(due.length)} أشهر مستحقة'),
                         Text(
-                          'تم تحصيل ${cash(paid.fold<int>(0, (s, e) => s + e.amount))} ر.ق',
+                          'دفعات مسجّلة ${cash(paid.fold<int>(0, (s, e) => s + e.amount))} ر.ق',
                         ),
                       ],
                     ),
@@ -314,7 +323,7 @@ class _MemberPageState extends State<MemberPage> {
                     label: 'السجل الشهري للعضو',
                     onPressed: history,
                   ),
-                  if (!editing && due.isNotEmpty) ...[
+                  if (!widget.readOnly && !editing && due.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     GlassAction(
                       key: const ValueKey('settle-all'),
@@ -331,6 +340,23 @@ class _MemberPageState extends State<MemberPage> {
                         style: const TextStyle(color: muted, fontSize: 12),
                       ),
                     ),
+                  if (!widget.readOnly && book.isDue(person, thisMonth)) ...[
+                    const SizedBox(height: 10),
+                    GlassAction(
+                      icon: Icons.add_card_rounded,
+                      label: 'دفعة إضافية أو مقدّمة',
+                      onPressed: () => widget.onPay(widget.id, [thisMonth]),
+                    ),
+                    const SizedBox(height: 10),
+                    GlassAction(
+                      icon: Icons.payments_outlined,
+                      label:
+                          'قطّة العضو · ${cash(book.amountFor(person, thisMonth))} ر.ق',
+                      onPressed: widget.onAmount == null
+                          ? null
+                          : () => widget.onAmount!(person),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   GlassSurface(
                     blur: false,
@@ -349,7 +375,9 @@ class _MemberPageState extends State<MemberPage> {
                                 button: true,
                                 child: InkWell(
                                   borderRadius: BorderRadius.circular(16),
-                                  onTap: () => switchMode(value),
+                                  onTap: widget.readOnly
+                                      ? null
+                                      : () => switchMode(value),
                                   child: AnimatedContainer(
                                     duration: VisualSettings.still(context)
                                         ? Duration.zero
@@ -488,7 +516,13 @@ class _MemberPageState extends State<MemberPage> {
                                   Icons.check_circle_outline_rounded,
                                   color: ink,
                                 ),
-                                title: Text(monthLabel(e.month!)),
+                                title: Text(
+                                  '${monthLabel(e.month!)}${e.extra
+                                      ? ' · مساهمة إضافية'
+                                      : e.transferred
+                                      ? ' · مرحّل'
+                                      : ''}',
+                                ),
                                 subtitle: Text(
                                   'استُلمت ${ar(e.at.day)} ${monthLabel(monthOf(e.at))}',
                                 ),
@@ -514,7 +548,11 @@ class _MemberPageState extends State<MemberPage> {
         ? draftDue.contains(m)
         : selectedPayments.contains(m);
     final enabled =
-        !isFuture && !afterMembership && receipt == null && (editing || due);
+        !widget.readOnly &&
+        !isFuture &&
+        !afterMembership &&
+        receipt == null &&
+        (editing ? book.credited(widget.id, m) == 0 : due);
     final fill = receipt != null
         ? const Color(0xffe0ebe1)
         : selected
@@ -525,6 +563,8 @@ class _MemberPageState extends State<MemberPage> {
     final color = selected && !editing ? Colors.white : ink;
     final status = receipt != null
         ? 'مسدّد'
+        : book.credited(widget.id, m) > 0
+        ? 'سداد جزئي'
         : isFuture
         ? 'قادم'
         : afterMembership
@@ -611,7 +651,7 @@ class _MemberPageState extends State<MemberPage> {
                     maintainAnimation: true,
                     maintainState: true,
                     child: Text(
-                      '${cash(receipt?.amount ?? book.rate(m))} ر.ق',
+                      '${cash(receipt?.amount ?? book.remaining(person, m))} ر.ق',
                       style: TextStyle(fontSize: 11, color: color, height: 1.7),
                     ),
                   ),

@@ -80,7 +80,7 @@ void main() {
       final loaded = Ledger.decode(jsonEncode(data));
       expect(loaded.balance, b.balance);
       expect(loaded.outstanding(loaded.members.first, m), [m - 2, m - 1]);
-      expect(jsonDecode(loaded.encode())['version'], 2);
+      expect(jsonDecode(loaded.encode())['version'], 3);
     },
   );
   test(

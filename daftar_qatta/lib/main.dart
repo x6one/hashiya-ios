@@ -9,6 +9,8 @@ import 'design.dart';
 import 'member_page.dart';
 import 'statement.dart';
 import 'about.dart';
+import 'groups.dart';
+import 'payment_form.dart';
 
 void main() => runApp(DaftarApp(storage: Storage()));
 
@@ -52,7 +54,7 @@ class _DaftarAppState extends State<DaftarApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'قطه',
+    title: 'دفتر القطه',
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -62,13 +64,20 @@ class _DaftarAppState extends State<DaftarApp> with WidgetsBindingObserver {
       reduceTransparency: preferences['reduceTransparency'] ?? false,
       child: child!,
     ),
-    home: LaunchReveal(child: Home(storage: widget.storage)),
+    home: LaunchReveal(child: GroupHome(storage: widget.storage)),
   );
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key, required this.storage});
+  const Home({
+    super.key,
+    required this.storage,
+    this.onGroups,
+    this.readOnly = false,
+  });
   final Storage storage;
+  final VoidCallback? onGroups;
+  final bool readOnly;
   @override
   State<Home> createState() => _HomeState();
 }
@@ -76,8 +85,15 @@ class Home extends StatefulWidget {
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   Ledger? book;
   final revision = ValueNotifier<int>(0);
-  bool loading = true, failed = false, saving = false, unpaidOnly = false;
-  int tab = 0, month = thisMonth, lastNow = thisMonth;
+  bool loading = true,
+      failed = false,
+      saving = false,
+      unpaidOnly = false,
+      receiving = false;
+  int tab = 0, month = thisMonth, lastNow = thisMonth, memberFilter = 0;
+  String search = "";
+  bool showSearch = false;
+  final memberSearch = TextEditingController();
   Timer? clock;
   @override
   void initState() {
@@ -92,6 +108,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     clock?.cancel();
     revision.dispose();
+    memberSearch.dispose();
     super.dispose();
   }
 
@@ -164,6 +181,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<bool> change(void Function(Ledger) fn) async {
     if (saving || book == null) return false;
+    if (widget.readOnly) {
+      tell("الدورة السابقة محفوظة للقراءة فقط.");
+      return false;
+    }
     final next = Ledger.decode(book!.encode());
     try {
       fn(next);
@@ -177,7 +198,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> create() async {
     final a = await ask(
       context,
-      'إنشاء قطه',
+      'إنشاء دفتر القطه',
       const [
         FieldSpec('اسم المجموعة'),
         FieldSpec('القطّة الشهرية لكل عضو', money: true),
@@ -201,7 +222,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final a = await ask(
       context,
       'إضافة عضو',
-      const [FieldSpec('اسم العضو')],
+      [
+        FieldSpec('اسم العضو'),
+        FieldSpec(
+          'مبلغ خاص اختياري — الفارغ يتبع المجموعة',
+          money: true,
+          optional: true,
+        ),
+      ],
       month: month,
       from: book!.trackingStart,
       to: thisMonth,
@@ -210,7 +238,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (a != null) {
       final id = newId();
       if (await change(
-            (b) => b.members.add(Member(id, a.values.first, a.month)),
+            (b) => b.members.add(
+              Member(id, a.values.first, a.month)
+                ..rates.addAll(
+                  a.values[1].isEmpty ? {} : {a.month: a.amount(1)},
+                ),
+            ),
           ) &&
           mounted) {
         await detail(book!.person(id), editing: true);
@@ -218,20 +251,123 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> pay(String id, List<int> keys) async {
-    final ids = <String>[];
-    if (await change((b) {
-      b.collect(id, keys);
-      ids.addAll(
-        b.entries.skip(b.entries.length - keys.toSet().length).map((e) => e.id),
+  Future<void> pay(String id, List<int> keys, {bool exact = false}) async {
+    if (widget.readOnly || saving || receiving || keys.isEmpty) return;
+    receiving = true;
+    try {
+      final ids = <String>[];
+      bool ok;
+      if (exact) {
+        ok = await change((b) {
+          final before = b.entries.length;
+          b.collect(id, keys);
+          ids.addAll(b.entries.skip(before).map((e) => e.id));
+        });
+      } else {
+        ok = await receivePayment(
+          context,
+          book!,
+          id,
+          keys,
+          (amount, policy) async => change((b) {
+            ids.clear();
+            ids.addAll(b.recordPayment(id, keys, amount, policy: policy));
+          }),
+        );
+      }
+      if (ok) {
+        tell(
+          'تم تسجيل الدفعة',
+          undo: () =>
+              change((b) => b.entries.removeWhere((e) => ids.contains(e.id))),
+        );
+      }
+    } finally {
+      receiving = false;
+    }
+  }
+
+  Future<void> memberAmount(Member p) async {
+    final scope = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('لهذا الشهر فقط'),
+              onTap: () => Navigator.pop(ctx, 'month'),
+            ),
+            ListTile(
+              title: const Text('من شهر محدد وما بعده'),
+              onTap: () => Navigator.pop(ctx, 'from'),
+            ),
+            ListTile(
+              title: const Text('اتباع مبلغ المجموعة من شهر محدد'),
+              onTap: () => Navigator.pop(ctx, 'inherit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (scope == null || !mounted) return;
+    if (scope == 'inherit') {
+      final from = await chooseMonth(
+        context,
+        thisMonth,
+        2000 * 12,
+        thisMonth + 12,
+        purpose: 'اتباع مبلغ المجموعة من',
       );
-    })) {
-      tell(
-        'تم تسجيل الدفعة',
-        undo: () {
-          change((b) => b.entries.removeWhere((e) => ids.contains(e.id)));
-        },
+      if (from != null) await change((b) => b.person(p.id).rates[from] = 0);
+      return;
+    }
+    final a = await ask(
+      context,
+      'قطّة ${p.name}',
+      [
+        FieldSpec(
+          'المبلغ',
+          money: true,
+          initial: cash(book!.amountFor(p, month)),
+        ),
+      ],
+      month: month,
+      from: 2000 * 12,
+      to: thisMonth + 12,
+      monthTitle: scope == 'month' ? 'الشهر المحدد' : 'يسري المبلغ من',
+      note:
+          'تبقى مبالغ الشهور التي بدأت دفعاتها محفوظة. تعديل الاستحقاق لا يسجّل تحصيلًا.',
+    );
+    if (a != null) {
+      await change(
+        (b) => b.setMemberAmount(
+          p.id,
+          a.month,
+          a.amount(0),
+          onlyMonth: scope == 'month',
+        ),
       );
+    }
+  }
+
+  Future<void> clearMonth() async {
+    final b = book!,
+        affected = b.entries.where((e) => e.month == month).toList();
+    final amount = affected.fold<int>(0, (s, e) => s + e.amount);
+    if (affected.isEmpty) {
+      tell('ما فيه تحصيل لهذا الشهر لمسحه.');
+      return;
+    }
+    final preview = Ledger.decode(b.encode())..clearCollections(month);
+    if (await confirm(
+      context,
+      'مسح تحصيل ${monthLabel(month)}؟',
+      'تُحذف ${ar(affected.length)} دفعات مسجّلة بقيمة ${cash(amount)} ر.ق، ويصبح رصيد الصندوق ${cash(preview.balance)} ر.ق. تُحفظ نسخة استرجاع محلية قبل المسح.',
+      'مسح التحصيل',
+    )) {
+      await change((b) => b.clearCollections(month));
     }
   }
 
@@ -244,6 +380,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           readBook: () => book!,
           onChange: change,
           onPay: pay,
+          onSettle: (id, keys) => pay(id, keys, exact: true),
+          readOnly: widget.readOnly,
+          onAmount: memberAmount,
           onOptions: memberMenu,
           editInitially: editing,
         ),
@@ -278,10 +417,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             for (final (key, label, icon) in [
               ('due', 'فتح ملف العضو', Icons.calendar_month_outlined),
               ('edit', 'تعديل الاسم', Icons.edit_outlined),
+              ('amount', 'تعديل مبلغ العضو', Icons.payments_outlined),
               if (p.last == null)
                 ('leave', 'إنهاء العضوية', Icons.person_remove_outlined),
-              if (!book!.entries.any((e) => e.member == p.id))
-                ('delete', 'حذف الاسم نهائيًا', Icons.delete_outline),
+              ('delete', 'حذف العضو وسجله', Icons.delete_outline),
             ])
               ListTile(
                 leading: Icon(icon),
@@ -297,6 +436,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       await detail(p);
       return;
     }
+    if (op == 'amount') {
+      await memberAmount(p);
+      return;
+    }
     if (op == 'edit') {
       final a = await ask(context, 'تعديل اسم العضو', [
         FieldSpec('اسم العضو', initial: p.name),
@@ -305,13 +448,41 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       return;
     }
     if (op == 'delete') {
-      if (await confirm(
-        context,
-        'حذف الاسم؟',
-        'تُحذف عضوية ${p.name} وكل استحقاقاته غير المسدّدة.',
-        'حذف',
-      )) {
-        await change((b) => b.members.removeWhere((v) => v.id == p.id));
+      final total = book!.entries
+          .where(
+            (e) =>
+                e.member == p.id &&
+                (e.receipt || e.transferred && e.cashLinked),
+          )
+          .fold<int>(0, (s, e) => s + e.amount);
+      final choice = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('حذف ${p.name} وسجله؟'),
+          scrollable: true,
+          content: Text(
+            'يُحذف الاسم وكل استحقاقاته ودفعاته من المجموعة. المقبوض منه ${cash(total)} ر.ق. تُحفظ نسخة استرجاع محلية بالأسماء والسجلات السابقة ويمكن حذفها من شاشة المجموعات.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(
+                'حذف الدفعات أيضًا · الرصيد ${cash(book!.balance - total)} ر.ق',
+              ),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('حذف مع إبقاء المبلغ بالصندوق'),
+            ),
+          ],
+        ),
+      );
+      if (choice != null) {
+        await change((b) => b.deleteMember(p.id, keepCash: choice));
       }
       return;
     }
@@ -322,8 +493,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final end = await chooseMonth(
       context,
       thisMonth,
-      min(earliest, thisMonth),
-      thisMonth,
+      earliest,
+      max(earliest, thisMonth),
       purpose: "آخر شهر مستحق على العضو",
     );
     if (!mounted || end == null) return;
@@ -352,15 +523,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> reverse(Entry e) async {
+    if (widget.readOnly || saving) return;
+    final preview = Ledger.decode(book!.encode())..removeEntry(e.id);
+    final balance = 'يصبح رصيد الصندوق ${cash(preview.balance)} ر.ق.';
+    final detail = e.member != null && !e.extra
+        ? ' المتبقي على العضو عن ${monthLabel(e.month!)} يصبح ${cash(preview.remaining(preview.person(e.member!), e.month!))} ر.ق.'
+        : '';
     if (await confirm(
       context,
-      e.expense ? 'إلغاء المصروف؟' : 'إلغاء الدفعة؟',
-      e.expense
-          ? 'يرجع مبلغ ${cash(e.amount)} ر.ق لرصيد الصندوق.'
-          : 'ترجع قطّة ${monthLabel(e.month!)} غير مسدّدة، وينخصم مبلغ الدفعة من الصندوق.',
+      e.adjustment
+          ? 'إلغاء تسوية الرصيد؟'
+          : e.expense
+          ? 'إلغاء المصروف؟'
+          : 'إلغاء الدفعة؟',
+      '$balance$detail',
       'تأكيد الإلغاء',
     )) {
-      await change((b) => b.entries.removeWhere((x) => x.id == e.id));
+      await change((b) => b.removeEntry(e.id));
     }
   }
 
@@ -389,7 +568,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       'تعديل مبلغ القطّة',
       [
         FieldSpec(
-          'المبلغ لكل عضو',
+          'المبلغ الافتراضي للمجموعة',
           money: true,
           initial: cash(book!.rate(thisMonth)),
         ),
@@ -399,7 +578,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       to: thisMonth + 1,
       monthTitle: 'يسري التعديل من',
       note:
-          'يسري المبلغ على الشهور غير المسدّدة من الشهر المحدد. تحتفظ الدفعات المسجّلة بقيمتها.',
+          'يسري المبلغ على الأعضاء المتّبعين لمبلغ المجموعة. تبقى المبالغ الخاصة والدفعات المسجّلة محفوظة.',
     );
     if (a != null) await change((b) => b.rates[a.month] = a.amount(0));
   }
@@ -423,10 +602,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           tab = 0;
           month = thisMonth;
           unpaidOnly = false;
+          memberFilter = 0;
+          search = "";
+          memberSearch.clear();
         });
       }
     } catch (_) {
-      tell('تعذّر قراءة النسخة. اختر ملف نسخة احتياطية صالحًا من قطه.');
+      tell('تعذّر قراءة النسخة. اختر ملف نسخة احتياطية صالحًا من دفتر القطه.');
     }
   }
 
@@ -447,6 +629,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return AppBackdrop(
       child: Scaffold(
         extendBody: true,
+        appBar: widget.onGroups == null
+            ? null
+            : AppBar(
+                automaticallyImplyLeading: false,
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
+                toolbarHeight:
+                    56 *
+                    (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(
+                      1,
+                      2,
+                    ),
+                title: TextButton.icon(
+                  onPressed: saving ? null : widget.onGroups,
+                  icon: const Icon(Icons.chevron_right_rounded),
+                  label: Text(
+                    widget.readOnly
+                        ? 'المجموعات · دورة سابقة للقراءة'
+                        : 'كل المجموعات',
+                  ),
+                ),
+              ),
         bottomNavigationBar: b == null
             ? null
             : FloatingNav(
@@ -480,7 +685,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Text(
-                                    'قطه',
+                                    'دفتر القطه',
                                     style: TextStyle(
                                       color: muted,
                                       fontSize: 11,
@@ -541,7 +746,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 30),
             Text(
-              failed ? 'تعذّر فتح الدفتر' : 'قطه',
+              failed ? 'تعذّر فتح الدفتر' : 'دفتر القطه',
               style: const TextStyle(
                 fontSize: 32,
                 fontWeight: FontWeight.w600,
@@ -595,13 +800,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         .where((p) => p.active(month) || b.isDue(p, month))
         .toList();
     final expected = b.expected(month), collected = b.collected(month);
-    final count = roster.where((p) => b.paid(p.id, month) != null).length;
-    final show = roster
-        .where(
-          (p) =>
-              !unpaidOnly || b.isDue(p, month) && b.paid(p.id, month) == null,
-        )
-        .toList();
+    final count = roster.where((p) => b.settled(p, month)).length;
+    final show = roster.where((p) {
+      if (!p.name.contains(search)) return false;
+      return switch (memberFilter) {
+        1 => b.settled(p, month),
+        2 => b.credited(p.id, month) > 0 && b.remaining(p, month) > 0,
+        3 => b.remaining(p, month) > 0 && b.credited(p.id, month) == 0,
+        4 => b.outstanding(p, month - 1).isNotEmpty,
+        _ => true,
+      };
+    }).toList();
     return [
       Row(
         children: [
@@ -610,8 +819,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               icon: Icons.calendar_month_outlined,
               label: monthLabel(month),
               onPressed: () async {
-                final v = await chooseMonth(context, month, b.first, thisMonth);
-                if (v != null && mounted) setState(() => month = v);
+                final m = await chooseMonth(context, month, b.first, thisMonth);
+                if (m != null && mounted) setState(() => month = m);
               },
             ),
           ),
@@ -619,14 +828,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           GlassAction(
             icon: Icons.chevron_right_rounded,
             tooltip: 'الشهر السابق',
-            label: null,
             onPressed: month > b.first ? () => setState(() => month--) : null,
           ),
           const SizedBox(width: 8),
           GlassAction(
             icon: Icons.chevron_left_rounded,
             tooltip: 'الشهر التالي',
-            label: null,
             onPressed: month < thisMonth ? () => setState(() => month++) : null,
           ),
         ],
@@ -635,7 +842,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       BalanceCard(
         caption: 'تم تحصيله عن هذا الشهر',
         amount: collected,
-        progress: expected == 0 ? 0 : collected / expected,
+        progress: expected == 0 ? 0 : (collected / expected).clamp(0, 1),
         footer: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -644,15 +851,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               runSpacing: 8,
               children: [
                 Text('المطلوب  ${cash(expected)} ر.ق'),
-                Text('المتبقي  ${cash(expected - collected)} ر.ق'),
+                Text('المتبقي  ${cash(b.remainingTotal(month))} ر.ق'),
               ],
             ),
-            if (roster.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                '${ar(count)} من ${ar(roster.where((p) => b.isDue(p, month)).length)} أعضاء سدّدوا',
-              ),
-            ],
+            const SizedBox(height: 8),
+            Text(
+              '${ar(count)} من ${ar(roster.where((p) => b.isDue(p, month)).length)} أعضاء سدّدوا',
+            ),
+            if (b.extras(month) > 0)
+              Text('يشمل ${cash(b.extras(month))} ر.ق مساهمات إضافية'),
           ],
         ),
       ),
@@ -664,27 +871,58 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
       SectionHeading(
         'الأعضاء',
-        action: TextButton.icon(
-          onPressed: add,
-          icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
-          label: const Text('إضافة عضو'),
+        action: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'بحث عن عضو',
+              onPressed: () => setState(() => showSearch = !showSearch),
+              icon: const Icon(Icons.search_rounded),
+            ),
+            TextButton.icon(
+              onPressed: widget.readOnly ? null : add,
+              icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+              label: const Text('إضافة عضو'),
+            ),
+          ],
         ),
       ),
       if (roster.isNotEmpty) ...[
-        Row(
-          children: [
-            GlassAction(
-              label: 'الكل · ${ar(roster.length)}',
-              selected: !unpaidOnly,
-              onPressed: () => setState(() => unpaidOnly = false),
+        if (showSearch || search.isNotEmpty) ...[
+          TextField(
+            controller: memberSearch,
+            decoration: InputDecoration(
+              labelText: 'ابحث عن عضو',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: IconButton(
+                tooltip: 'مسح البحث',
+                onPressed: () {
+                  memberSearch.clear();
+                  setState(() => search = '');
+                },
+                icon: const Icon(Icons.close_rounded),
+              ),
             ),
-            const SizedBox(width: 8),
-            GlassAction(
-              label: 'غير مسدّد',
-              selected: unpaidOnly,
-              onPressed: () => setState(() => unpaidOnly = true),
-            ),
+            onChanged: (v) => setState(() => search = v.trim()),
+          ),
+          const SizedBox(height: 12),
+        ],
+        DropdownButtonFormField<int>(
+          key: ValueKey(memberFilter),
+          initialValue: memberFilter,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'عرض الأعضاء'),
+          items: [
+            for (final (i, label) in [
+              'الكل · ${ar(roster.length)}',
+              'مسدّد',
+              'سداد جزئي',
+              'غير مسدّد',
+              'عليه متأخرات',
+            ].indexed)
+              DropdownMenuItem(value: i, child: Text(label)),
           ],
+          onChanged: (i) => setState(() => memberFilter = i ?? 0),
         ),
         const SizedBox(height: 14),
       ],
@@ -694,10 +932,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 EmptyState(
                   roster.isEmpty
                       ? 'أضف أعضاء مجموعتك وابدأ تسجيل دفعاتهم.'
-                      : 'كل الدفعات المستحقة لهذا الشهر مسجّلة.',
-                  icon: roster.isEmpty
-                      ? Icons.group_outlined
-                      : Icons.check_circle_outline_rounded,
+                      : 'ما فيه أعضاء بهذه الحالة أو بهذا الاسم.',
+                  icon: Icons.group_outlined,
                 ),
               ]
             : [for (final p in show) memberRow(b, p)],
@@ -706,7 +942,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Widget memberRow(Ledger b, Member p) {
-    final paid = b.paid(p.id, month) != null;
+    final paid = b.settled(p, month);
     final due = b.isDue(p, month);
     final old = b.outstanding(p, month - 1);
     final status = paid || !due;
@@ -748,8 +984,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           : GlassAction(
               key: const ValueKey('pay'),
               primary: true,
-              onPressed: () => pay(p.id, [month]),
-              label: 'دفع ${months[month % 12]}',
+              onPressed: widget.readOnly ? null : () => pay(p.id, [month]),
+              label: b.credited(p.id, month) > 0
+                  ? 'سداد جزئي'
+                  : 'دفع ${months[month % 12]}',
             ),
     );
     final large = MediaQuery.textScalerOf(context).scale(14) > 20;
@@ -794,9 +1032,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          old.isEmpty
-                              ? 'ما عليه متأخرات سابقة'
-                              : 'متأخرات سابقة · ${ar(old.length)} أشهر',
+                          'المتبقي ${cash(b.remaining(p, month))} ر.ق · قطّته ${cash(b.amountFor(p, month))} ر.ق${old.isEmpty ? '' : '\nمتأخرات سابقة · ${ar(old.length)} أشهر'}',
                           style: const TextStyle(
                             fontSize: 10,
                             color: muted,
@@ -846,10 +1082,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
         ],
       ),
+      if (b.adjustments != 0)
+        Panel(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.balance_outlined),
+              title: const Text('تسويات الرصيد'),
+              trailing: Money(b.adjustments, size: 22),
+            ),
+          ],
+        ),
       SectionHeading(
         'سجل الحركات',
         action: TextButton.icon(
-          onPressed: expense,
+          onPressed: widget.readOnly ? null : expense,
           icon: const Icon(Icons.add_rounded, size: 19),
           label: const Text('تسجيل مصروف'),
         ),
@@ -865,7 +1111,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : [
                 for (final e in entries)
                   ListTile(
-                    onTap: () => reverse(e),
+                    onTap: widget.readOnly ? null : () => reverse(e),
                     leading: Container(
                       width: 36,
                       height: 36,
@@ -882,14 +1128,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       ),
                     ),
                     title: Text(
-                      e.expense ? e.note : b.person(e.member!).name,
+                      e.member == null ? e.note : b.person(e.member!).name,
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                     subtitle: Text(
-                      '${e.expense ? 'مصروف' : 'قطّة ${monthLabel(e.month!)}'}\n${ar(e.at.day)} ${monthLabel(monthOf(e.at))}',
+                      '${e.adjustment
+                          ? 'تسوية رصيد'
+                          : e.expense
+                          ? 'مصروف'
+                          : e.extra
+                          ? 'مساهمة إضافية · ${monthLabel(e.month!)}'
+                          : e.transferred
+                          ? 'سداد مرحّل · ${monthLabel(e.month!)}'
+                          : 'قطّة ${monthLabel(e.month!)}'}\n${ar(e.at.day)} ${monthLabel(monthOf(e.at))}',
                     ),
                     isThreeLine: true,
                     trailing: Money(
@@ -908,14 +1162,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     Panel(
       children: [
         ListTile(
-          onTap: config,
+          onTap: widget.readOnly ? null : config,
           leading: const Icon(Icons.edit_outlined),
           title: const Text('اسم المجموعة والرصيد الافتتاحي'),
           subtitle: Text(b.name),
           trailing: const Icon(Icons.chevron_left_rounded, size: 20),
         ),
         ListTile(
-          onTap: fee,
+          onTap: widget.readOnly ? null : fee,
           leading: const Icon(Icons.payments_outlined),
           title: const Text('مبلغ القطّة الشهرية'),
           subtitle: Text(
@@ -928,7 +1182,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     SectionHeading(
       'إدارة الأعضاء',
       action: TextButton.icon(
-        onPressed: add,
+        onPressed: widget.readOnly ? null : add,
         icon: const Icon(Icons.add_rounded, size: 19),
         label: const Text('إضافة عضو'),
       ),
@@ -955,7 +1209,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   ),
                   trailing: IconButton(
                     tooltip: 'خيارات ${p.name}',
-                    onPressed: () => memberMenu(p),
+                    onPressed: widget.readOnly ? null : () => memberMenu(p),
                     icon: const Icon(Icons.more_horiz_rounded),
                   ),
                 ),
@@ -971,13 +1225,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           trailing: const Icon(Icons.chevron_left_rounded, size: 20),
         ),
         ListTile(
-          onTap: restore,
+          onTap: widget.readOnly ? null : restore,
           leading: const Icon(Icons.file_download_outlined),
           title: const Text('استعادة نسخة من الملفات'),
           trailing: const Icon(Icons.chevron_left_rounded, size: 20),
         ),
       ],
     ),
+    if (!widget.readOnly) ...[
+      const SectionHeading('إدارة التحصيل'),
+      Panel(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.delete_sweep_outlined),
+            title: const Text('مسح تحصيل شهر'),
+            subtitle: Text(monthLabel(month)),
+            onTap: clearMonth,
+          ),
+        ],
+      ),
+    ],
     const SizedBox(height: 28),
     TextButton.icon(
       onPressed: () => showAppPrivacy(context, widget.storage),

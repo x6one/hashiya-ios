@@ -62,7 +62,7 @@ import UIKit
             let images = args["images"] as? [FlutterStandardTypedData], !images.isEmpty else {
         result(FlutterError(code: "invalid_images", message: "No images to share", details: nil)); return
       }
-      let title = args["title"] as? String ?? "قطه"
+      let title = args["title"] as? String ?? "دفتر القطه"
       pending = result
       queue.async {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -9,9 +9,10 @@ class FieldSpec {
     this.initial = '',
     this.money = false,
     this.zero = false,
+    this.optional = false,
   });
   final String label, initial;
-  final bool money, zero;
+  final bool money, zero, optional;
 }
 
 class Answers {
@@ -155,6 +156,7 @@ class _FieldsState extends State<_Fields> {
                   suffixText: f.money ? 'ر.ق' : null,
                 ),
                 validator: (s) {
+                  if (f.optional && (s ?? '').trim().isEmpty) return null;
                   if (f.money) {
                     final v = parseCash(s ?? '');
                     return v == null || (!f.zero && v == 0)

@@ -1,5 +1,4 @@
 import 'package:daftar_qatta/ledger.dart';
-import 'package:daftar_qatta/main.dart';
 import 'test_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,12 +14,13 @@ void main() {
     final store = MemoryStore();
     Future<void> tap(String text) async {
       final item = find.text(text).last;
-      await t.ensureVisible(item);
+      await Scrollable.ensureVisible(t.element(item), alignment: .3);
+      await t.pumpAndSettle();
       await t.tap(item);
       await t.pumpAndSettle();
     }
 
-    await t.pumpWidget(DaftarApp(storage: store));
+    await t.pumpWidget(LedgerTestApp(storage: store));
     await t.pumpAndSettle();
     await tap('إنشاء دفتر جديد');
     await t.enterText(find.byType(TextFormField).at(0), 'دفتر اختبار');
@@ -33,6 +33,7 @@ void main() {
     await t.tap(find.byTooltip('الرجوع'));
     await t.pumpAndSettle();
     await tap('دفع ${months[thisMonth % 12]}');
+    await tap('تأكيد الاستلام');
     expect(Ledger.decode(store.value!).balance, 10000);
     await tap('الصندوق');
     await tap('تسجيل مصروف');
@@ -41,7 +42,7 @@ void main() {
     await tap('حفظ');
     expect(Ledger.decode(store.value!).balance, 7500);
     await t.pumpWidget(const SizedBox());
-    await t.pumpWidget(DaftarApp(storage: store));
+    await t.pumpWidget(LedgerTestApp(storage: store));
     await t.pumpAndSettle();
     await tap('الصندوق');
     expect(find.text('٧٥ ر.ق'), findsOneWidget);
@@ -62,10 +63,16 @@ void main() {
         members: [Member('1', 'عضو', thisMonth)],
       ).encode()
       ..fail = true;
-    await t.pumpWidget(DaftarApp(storage: store));
+    await t.pumpWidget(LedgerTestApp(storage: store));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('دفع ${months[thisMonth % 12]}'));
+    await Scrollable.ensureVisible(
+      t.element(find.text('دفع ${months[thisMonth % 12]}')),
+      alignment: .3,
+    );
+    await t.pumpAndSettle();
     await t.tap(find.text('دفع ${months[thisMonth % 12]}'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('تأكيد الاستلام'));
     await t.pumpAndSettle();
     expect(Ledger.decode(store.value!).balance, 0);
     expect(find.text('تعذّر حفظ التغيير. حاول مرة ثانية.'), findsOneWidget);
@@ -75,7 +82,7 @@ void main() {
     t,
   ) async {
     final store = MemoryStore()..incoming = 'broken';
-    await t.pumpWidget(DaftarApp(storage: store));
+    await t.pumpWidget(LedgerTestApp(storage: store));
     await t.pumpAndSettle();
     Future<void> tap(String label) async {
       await t.tap(find.text(label));

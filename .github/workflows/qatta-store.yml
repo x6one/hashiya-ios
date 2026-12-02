@@ -1,0 +1,25 @@
+name: Qatta Apple account preparation
+on:
+  push:
+    branches: ['release/qatta-store']
+permissions:
+  contents: read
+jobs:
+  apple-status:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read Qatta registration and available signing configuration
+        env:
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DISTRIBUTION_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+        run: node QattaRelease/apple-status.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qatta-Apple-Preparation
+          path: QattaRelease/status.json
+          if-no-files-found: error
+          retention-days: 7

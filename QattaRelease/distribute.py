@@ -64,7 +64,7 @@ def main():
    assert signed['application-identifier']==prefix+'.'+BUNDLE and signed['get-task-allow'] is False
    run(['xcrun','lipo',str(built/meta['CFBundleExecutable']),'-verify_arch','arm64'],'Verify device architecture')
    sha=hashlib.sha256(ipas[0].read_bytes()).hexdigest()
-   report={'source_commit':os.environ['GITHUB_SHA'],'canonical_app_source':'2059db3aaabb45b467d5628abfecb160ee57b704','bundle_id':BUNDLE,'version':'1.2.1','build':'4','team':TEAM,'sdk':meta['DTSDKName'],'code_signed':True,'sha256':sha,'upload_accepted':False,'app_store_review_submitted':False,'installation':'App Store distribution. Requires TestFlight or App Store processing; not for direct GBox installation.'}
+   report={'source_commit':os.environ['GITHUB_SHA'],'canonical_app_source':'78ae4ec8be92608ba711659a856d0e0dc1dadc8f','bundle_id':BUNDLE,'version':'1.2.1','build':'4','team':TEAM,'sdk':meta['DTSDKName'],'code_signed':True,'sha256':sha,'upload_accepted':False,'app_store_review_submitted':False,'installation':'App Store distribution. Requires TestFlight or App Store processing; not for direct GBox installation.'}
    (out/'distribution-report.json').write_text(json.dumps(report,indent=2))
    destination=out/'Qatta-1.2.1-AppStore.ipa';shutil.copy2(ipas[0],destination)
    (out/'SHA256SUMS').write_text(sha+'  '+destination.name+'\n')

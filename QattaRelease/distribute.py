@@ -24,7 +24,9 @@ def main():
    run([str(openssl),'pkey','-in',str(key),'-traditional','-out',str(traditional)],'Prepare RSA key',capture=True)
    run([str(openssl),'pkcs12','-in',str(archive),'-passin','env:QATTA_P12_PASSWORD','-clcerts','-nokeys','-out',str(cert)],'Decode certificate',env,True)
    profile=p/'qatta.mobileprovision'
-   run(['node','QattaRelease/provision.mjs'],'Register app profile',env={**os.environ,'QATTA_SIGNING_CERTIFICATE':str(cert),'QATTA_PROFILE':str(profile)})
+   approved=root/'QattaRelease/Qatta-AppStore.mobileprovision'
+   assert hashlib.sha256(approved.read_bytes()).hexdigest()=='b2e12238fd8a289515cc07423064b8fefe04b5d35111625f1732ec76690fcc84'
+   private(profile,approved.read_bytes())
    info=plistlib.loads(run(['security','cms','-D','-i',str(profile)],'Decode app profile',capture=True));ent=info['Entitlements'];prefix=info['ApplicationIdentifierPrefix'][0]
    assert info['TeamIdentifier']==[TEAM] and ent['application-identifier']==prefix+'.'+BUNDLE and ent['get-task-allow'] is False
    assert not info.get('ProvisionedDevices') and not info.get('ProvisionsAllDevices')

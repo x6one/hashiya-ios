@@ -3,6 +3,26 @@ import PDFKit
 @testable import Hashiya
 
 final class DocumentViewportTests: XCTestCase {
+    @MainActor func testColdPageRouteIsRetainedUntilTheNativeViewportHasSize() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = LibraryStore(root: root, seedDemo: false)
+        library.create("Cold route")
+        let workspace = PDFWorkspace(note: try XCTUnwrap(library.notebooks.first), root: root)
+        workspace.appendPaper(.dots); workspace.appendPaper(.lecture)
+        let view = ResizingPDFView(frame: .zero)
+        view.document = workspace.document; view.autoScales = true; view.displayMode = .singlePageContinuous
+        workspace.view = view
+        let coordinator = NativePDF.Coordinator(workspace: workspace)
+        workspace.jump(2)
+        coordinator.pageChanged()
+        XCTAssertEqual(workspace.page, 2, "A zero-sized startup view must not replace an explicit source route with page one")
+        view.frame = CGRect(x: 0, y: 0, width: 580, height: 720)
+        view.layoutIfNeeded(); coordinator.pageChanged()
+        XCTAssertEqual(workspace.page, 2)
+        XCTAssertTrue(view.readingPage === workspace.document.page(at: 1))
+    }
+
     @MainActor func testFinalAddedPageRemainsSelectedWhenItCannotReachTheViewportTop() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let library = LibraryStore(root: root, seedDemo: false)

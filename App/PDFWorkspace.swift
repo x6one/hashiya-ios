@@ -399,6 +399,7 @@ struct DocumentScreen: View {
                         workspace.jump(target)
                     }
                 }
+                pageNumber = String(workspace.page)
                 workspace.onTextSaved = { item in
                     recordAudioMarker(page: item.page + 1, textID: item.id, label: String(item.text.prefix(70)))
                 }
@@ -1109,6 +1110,7 @@ final class ResizingPDFView: PDFView {
     private var pendingAnchor: (page: PDFPage, point: CGPoint, atEnd: Bool)?
     private var restoringViewport = false
     private weak var selectedReadingPage: PDFPage?
+    private var deferredNavigation: PDFPage?
     // PDFKit's currentPage/currentDestination can refer to a later visible
     // slide in continuous mode. Reading starts at the viewport's upper edge.
     private var readingPoint: CGPoint { CGPoint(x: bounds.midX, y: bounds.minY + 1) }
@@ -1129,6 +1131,7 @@ final class ResizingPDFView: PDFView {
         return scroll.contentSize.height <= scroll.bounds.height + 1
     }
     var readingPage: PDFPage? {
+        if let deferredNavigation { return deferredNavigation }
         // With every page visible there is no scroll offset that can express
         // selection. Keep explicit navigation (and selection during resizing)
         // instead of replacing it with the first page at the viewport's top.
@@ -1164,6 +1167,13 @@ final class ResizingPDFView: PDFView {
         if !restoringViewport, pendingAnchor == nil { pendingAnchor = readingAnchor }
     }
     func navigate(to page: PDFPage) {
+        guard bounds.width > 0, bounds.height > 0 else {
+            deferredNavigation = page
+            selectedReadingPage = page
+            setNeedsLayout()
+            return
+        }
+        deferredNavigation = nil
         pendingAnchor = nil
         // Inserted/replaced pages need current layout before coordinate conversion.
         layoutDocumentView()
@@ -1205,6 +1215,10 @@ final class ResizingPDFView: PDFView {
         guard resized, bounds.width > 0, bounds.height > 0 else { return }
         if autoScales { scaleFactor = scaleFactorForSizeToFit }
         layoutDocumentView()
+        if let deferred = deferredNavigation {
+            navigate(to: deferred)
+            return
+        }
         guard let anchor, let document,
               document.index(for: anchor.page) < document.pageCount else { return }
         // Adjust UIKit's scroll position by the actual on-screen displacement.

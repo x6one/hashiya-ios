@@ -54,6 +54,7 @@ private struct LibraryPageFold: Identifiable {
 }
 
 struct PageFoldsScreen: View {
+    @ObservedObject private var localization = TayyaLocalization.shared
     @ObservedObject var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var entries: [LibraryPageFold] = []
@@ -102,6 +103,8 @@ struct PageFoldsScreen: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button(TayyaLocalized("تم")) { dismiss() } } }
                 .task { await reload() }
         }.tint(TayyaTheme.ink)
+            .environment(\.locale, localization.locale)
+            .environment(\.layoutDirection, localization.direction)
     }
     private func row(_ entry: LibraryPageFold, page: Int?) -> some View {
         VStack(alignment: .leading, spacing: 8) {

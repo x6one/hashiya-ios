@@ -89,3 +89,11 @@ Ruling: F01 has completed production changes and both-device data gates, but its
 - F02 status: local unverified. F03–F16 remain unstarted.
 
 - F02 local Tools suite 54/54 and diff whitespace checks passed. Prepared five native eraser contracts and one UI contract plus original precision controller/persistence and independent Undo regression suites. F01 fixed-layout run 49912308080 still active; no repeat of its successful data gates. New F02 batch is a separate feature, not a rerun of identical code.
+
+### F01 saved-evidence route failure after successful 44pt repair
+
+- a707de5 iPad job 153828793192: 44pt, idempotent primary tap, category selection, unchanged current page, library browser and real row navigation all passed. Final route failed PageFoldUITests.swift:47 (expected page 2, got 1). This is a new real defect, not the previous height defect.
+- Downloaded artifact 17053955145 ONCE to /workspace/shared/fold-ipad-original.zip, exact 107237004 bytes, SHA256 8e4bcc1e30976618532a164129ce20ff3e2e0b690cd382a43e1c0b8564c35b4b. Original screenshot shows pre-route PDF page2 selected and folded. Final saved video frame confirms the routed PDF is actually page1 and the fold icon is unselected, so it is not only a stale text field. Evidence under /workspace/shared/fold-ipad-evidence. No new diagnostic tool or run was created to read it.
+- Production trace: DocumentScreen.onAppear jumps before a sheet's first native viewport layout; ResizingPDFView.navigate converted coordinates for a zero-sized viewport, while early readingPage/pageChanged can replace the explicit source route with page1. Added testColdPageRouteIsRetainedUntilTheNativeViewportHasSize before fixing this boundary.
+- Fix: retain explicit destination only while bounds are zero, serve it as the startup reading page, consume it once after real layout, and initialize the text field from the current owner on appear. No repeated timer, sleep, or navigation in general updateUIView. Original viewport tests are now included because this is a production navigation change. Native verification pending.
+- Also the saved sheet showed LTR ordering with Arabic text: PageFoldsScreen now observes and applies the existing localization direction/locale explicitly, as the original root does.

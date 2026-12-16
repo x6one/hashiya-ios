@@ -55,7 +55,7 @@ jobs:
       - name: Selective eraser and original ink persistence contracts
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/SelectiveEraserTests -only-testing:HashiyaTests/PrecisionInkControllerTests -only-testing:HashiyaTests/PrecisionInkPersistenceTests -only-testing:HashiyaTests/StudioUndoIsolationTests -only-testing:HashiyaUITests/SelectiveEraserUITests 2>&1 | tee study-tests.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaUITests/PageFoldUITests -only-testing:HashiyaTests/DocumentViewportTests -only-testing:HashiyaTests/SelectiveEraserTests -only-testing:HashiyaTests/PrecisionInkControllerTests -only-testing:HashiyaTests/PrecisionInkPersistenceTests -only-testing:HashiyaTests/StudioUndoIsolationTests -only-testing:HashiyaUITests/SelectiveEraserUITests 2>&1 | tee study-tests.log
       - name: Native test summary and original screenshots
         if: always()
         run: |

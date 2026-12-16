@@ -217,7 +217,6 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         }
         let selectiveErase = value.enabled && value.writable && !value.selection && value.brush.selectiveTarget != nil
         let native = value.enabled && value.writable && !value.selection && !direct && !selectiveErase
-        if canvas.drawingGestureRecognizer.isEnabled != native { canvas.drawingGestureRecognizer.isEnabled = native }
         lineGesture.isEnabled = direct
         eraseGesture.isEnabled = selectiveErase
         tapGesture.isEnabled = value.enabled && value.writable && (value.selection || selectiveErase)
@@ -228,6 +227,9 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         if old?.brush != value.brush || old?.color != value.color || old?.width != value.width {
             canvas.tool = value.brush.tool(color: value.color, width: value.width)
         }
+        // PencilKit's eraser setter can re-enable its drawing recognizer.
+        // Apply our exclusive interaction policy after the native tool/ruler.
+        if canvas.drawingGestureRecognizer.isEnabled != native { canvas.drawingGestureRecognizer.isEnabled = native }
     }
     func nativeToolBegan() {
         nativeActive = true; updateHistoryAvailability()

@@ -38,6 +38,7 @@ struct PageFoldActions: View {
         } primaryAction: {
             if workspace.currentFold == nil { workspace.setPageFold(category: nil) }
         }
+        .buttonStyle(.plain)
         .accessibilityLabel(TayyaLocalized("طَيّة الصفحة"))
         .accessibilityHint(TayyaLocalized("اضغط مطولًا لتصنيف الطيّة أو إزالتها"))
         .accessibilityIdentifier("pageFoldMenu")

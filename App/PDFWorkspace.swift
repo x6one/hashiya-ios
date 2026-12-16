@@ -547,7 +547,6 @@ struct DocumentScreen: View {
                     }.accessibilityIdentifier("focusToggle").accessibilityValue(focused ? "focused" : "standard")
                     TayyaIconButton(title: "مشاركة", symbol: "square.and.arrow.up") { workspace.export() }
                         .accessibilityIdentifier("exportDocument")
-                    PageFoldActions(workspace: workspace, compact: true)
                     workspaceActions
                 }
             }
@@ -587,6 +586,7 @@ struct DocumentScreen: View {
             // directions stay visible at the user's chosen font size.
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
+                    PageFoldActions(workspace: workspace, compact: true)
                     fitPageControl
                     recordingIndicator
                     workspaceRecording
@@ -827,6 +827,7 @@ struct DocumentScreen: View {
             nextPageControl
             Spacer(minLength: 4)
             recordingIndicator
+            PageFoldActions(workspace: workspace, compact: true)
             fitPageControl
         }.buttonStyle(.plain).padding(.horizontal, 10).frame(minHeight: 44)
             .foregroundStyle(TayyaTheme.ink)

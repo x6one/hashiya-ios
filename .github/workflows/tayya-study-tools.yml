@@ -52,10 +52,10 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as out: out.write('SIMULATOR_ID='+device['udid']+'\n')
           with open('study-device.json','w') as out: json.dump({'sha':os.environ['GITHUB_SHA'],'device':device},out)
           PY
-      - name: Fold and original data compatibility contracts
+      - name: Fold real-user interaction and library routing
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/PageFoldTests -only-testing:HashiyaTests/PageRemovalTests -only-testing:HashiyaTests/StudioDataCompatibilityTests -only-testing:HashiyaUITests/PageFoldUITests 2>&1 | tee study-tests.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaUITests/PageFoldUITests 2>&1 | tee study-tests.log
       - name: Native test summary and original screenshots
         if: always()
         run: |

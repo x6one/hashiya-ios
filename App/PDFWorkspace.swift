@@ -29,6 +29,7 @@ struct PageText: Codable, Identifiable {
     let fileURL: URL
     let originalPDFURL: URL
     let audioFolder: URL
+    @Published private(set) var pageFolds: [PageFold] = []
     @Published var tool: Tool = .read
     @Published var brush: InkBrush = .pen
     @Published var inkColor = TayyaTheme.brandInk
@@ -78,9 +79,32 @@ struct PageText: Codable, Identifiable {
             if FileManager.default.fileExists(atPath: textURL.path) { texts = try JSONDecoder().decode([PageText].self, from: Data(contentsOf: textURL)) }
             for item in texts { install(item) }
             inkStrokeCount = savedInkCount(on: 0)
+            pageFolds = try PageFoldStore(folder: audioFolder).read()
             canUndoPageDeletion = DocumentPageRemoval.hasUndo(note, root: root)
             if let documentFailure { self.error = documentFailure.localizedDescription; saveState = .failed }
         } catch { textFailure = error; self.error = error.localizedDescription; saveState = .failed }
+    }
+    var currentFold: PageFold? {
+        let store = PageFoldStore(folder: audioFolder)
+        return pageFolds.first { (try? store.pageNumber(for: $0, pageCount: document.pageCount)) == page }
+    }
+    func setPageFold(category: PageFoldCategory?) {
+        do {
+            try requireWritable()
+            let identity = try AudioPageIdentityStore(folder: audioFolder).pageID(number: page, pageCount: document.pageCount)
+            let store = PageFoldStore(folder: audioFolder)
+            try store.set(pageID: identity, category: category)
+            pageFolds = try store.read()
+        } catch { error = error.localizedDescription }
+    }
+    func removePageFold() {
+        guard let fold = currentFold else { return }
+        do {
+            try requireWritable()
+            let store = PageFoldStore(folder: audioFolder)
+            try store.remove(pageID: fold.pageID)
+            pageFolds = try store.read()
+        } catch { error = error.localizedDescription }
     }
     func requireWritable() throws {
         if let documentFailure { throw documentFailure }
@@ -190,7 +214,8 @@ struct PageText: Codable, Identifiable {
     private func reload(page requested: Int) throws {
         guard let updated = PDFDocument(url: fileURL) else { throw PageRemovalError.invalid }
         let newTexts = FileManager.default.fileExists(atPath: textURL.path) ? try JSONDecoder().decode([PageText].self, from: Data(contentsOf: textURL)) : []
-        document = updated; texts = newTexts
+        let folds = try PageFoldStore(folder: audioFolder).read()
+        document = updated; texts = newTexts; pageFolds = folds
         for item in texts { install(item) }
         loadedThumbnails?.synchronize(document)
         inkFailures.removeAll(); readableInk.removeAll()
@@ -519,6 +544,7 @@ struct DocumentScreen: View {
                     }.accessibilityIdentifier("focusToggle").accessibilityValue(focused ? "focused" : "standard")
                     TayyaIconButton(title: "مشاركة", symbol: "square.and.arrow.up") { workspace.export() }
                         .accessibilityIdentifier("exportDocument")
+                    PageFoldActions(workspace: workspace, compact: true)
                     workspaceActions
                 }
             }

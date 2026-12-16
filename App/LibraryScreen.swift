@@ -21,6 +21,7 @@ struct LibraryScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.tayyaReduceMotion) private var reduceMotion
     @State private var favorites = false
+    @State private var showPageFolds = false
     @State private var backup = false
     @State private var destination: LibraryDestination = .library
     @State private var sectionName = ""
@@ -80,6 +81,7 @@ struct LibraryScreen: View {
                 if let section, !sections.contains(section) { self.section = "مكتبتي" }
             }
             .sheet(isPresented: $creating) { CreateNotebookScreen(store: store, section: section) }
+            .sheet(isPresented: $showPageFolds) { PageFoldsScreen(library: store) }
             .sheet(isPresented: $backup) { BackupScreen(store: store) }
             .navigationDestination(item: $route) { hit in NotebookScreen(id: hit.notebook, store: store, initialPage: hit.page) }
             .navigationDestination(item: $demonstration) { note in NotebookScreen(id: note.id, store: store).onAppear { lastOpenedNotebook = note.id.uuidString } }
@@ -278,6 +280,10 @@ struct LibraryScreen: View {
                 filterButton(TayyaLocalized("المكتبة"), selected: section == "مكتبتي" && !favorites) { section = "مكتبتي"; favorites = false }
                     .accessibilityIdentifier("libraryRoot")
                 filterButton(TayyaLocalized("كل الملفات"), selected: section == nil && !favorites) { section = nil; favorites = false }
+                Button { showPageFolds = true } label: {
+                    Label(TayyaLocalized("طَيّاتي"), systemImage: "bookmark")
+                        .fixedSize(horizontal: true, vertical: true).frame(minHeight: 44)
+                }.buttonStyle(.bordered).accessibilityIdentifier("openPageFolds")
                 filterButton(TayyaLocalized("المفضلة"), selected: favorites) { favorites = true; section = nil }
                 ForEach(store.sections.filter { $0 != "مكتبتي" }, id: \.self) { name in
                     filterButton(name, selected: section == name && !favorites) { section = name; favorites = false }

@@ -1,0 +1,61 @@
+name: Tayya study tools focused acceptance
+on:
+  push:
+    branches: [feature/tayya-study-tools]
+    paths: ['App/**', 'Tests/**', 'UITests/**', '.github/workflows/tayya-study-tools.yml']
+permissions:
+  contents: read
+concurrency:
+  group: tayya-study-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  folds:
+    runs-on: macos-15
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the original production app
+        run: |
+          python3 Tools/select_app_xcode.py
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Select available simulator
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          devices=json.loads(subprocess.check_output(['xcrun','simctl','list','devices','available','--json']))['devices']
+          matching=[(tuple(map(int,re.findall(r'\d+',runtime))),d) for runtime,rows in devices.items() if 'iOS' in runtime for d in rows if d['name'].startswith(os.environ['FAMILY'])]
+          matching.sort(key=lambda row:(row[0],row[1]['name']),reverse=True)
+          assert matching, 'Required simulator family unavailable'
+          device=matching[0][1]
+          with open(os.environ['GITHUB_ENV'],'a') as out: out.write('SIMULATOR_ID='+device['udid']+'\n')
+          with open('study-device.json','w') as out: json.dump({'sha':os.environ['GITHUB_SHA'],'device':device},out)
+          PY
+      - name: Fold and original data compatibility contracts
+        run: |
+          set -o pipefail
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/PageFoldTests -only-testing:HashiyaTests/PageRemovalTests -only-testing:HashiyaTests/StudioDataCompatibilityTests -only-testing:HashiyaUITests/PageFoldUITests 2>&1 | tee study-tests.log
+      - name: Native test summary and original screenshots
+        if: always()
+        run: |
+          if [ -d StudyResults.xcresult ]; then
+            xcrun xcresulttool get test-results summary --path StudyResults.xcresult > study-summary.json
+            xcrun xcresulttool export attachments --path StudyResults.xcresult --output-path StudyScreenshots
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Tayya-study-folds-${{ matrix.family }}
+          path: |
+            study-device.json
+            study-tests.log
+            study-summary.json
+            StudyScreenshots
+            StudyResults.xcresult
+          retention-days: 7

@@ -121,7 +121,8 @@ private struct MarginPaneContent: View {
                     MarginNotebook(page: page, drawing: editor.drawing, brush: editor.brush, color: editor.color, width: editor.width, control: canvasControl,
                                    saved: commitInk, failed: { store.error = $0 }, savedDuringViewUpdate: commitInk,
                                    inkGeometry: editor.inkGeometry, inkRuler: editor.inkRuler,
-                                   savedEdit: { ink in _ = store.saveInkDuringViewUpdate(ink, page: page.id) })
+                                   savedEdit: { ink in _ = store.saveInkDuringViewUpdate(ink, page: page.id) },
+                                   finishedErasing: { editor.finishErasing(temporary: InkEraserPreferences.temporary) })
                 } else {
                     #if DEBUG
                     let _ = traceMarginRender("text branch page=\(page.id) live=\(editor.handwriting)")

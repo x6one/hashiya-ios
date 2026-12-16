@@ -8,7 +8,7 @@ struct InkGeometryControls: View {
         Menu {
             ForEach(InkGeometryMode.allCases, id: \.self) { item in
                 Button(TayyaLocalized(item.title), systemImage: item.symbol) {
-                    if brush == .eraser { brush = .pen }
+                    if brush.isEraser { brush = .pen }
                     mode = item; ruler = false
                 }.accessibilityIdentifier("inkGeometry-" + item.rawValue)
             }
@@ -20,7 +20,7 @@ struct InkGeometryControls: View {
             .accessibilityValue(mode.rawValue)
         Button {
             let enabled = !ruler
-            if enabled { mode = .freehand; if brush == .eraser { brush = .pen } }
+            if enabled { mode = .freehand; if brush.isEraser { brush = .pen } }
             ruler = enabled
         } label: {
             Image(systemName: "ruler").font(.system(size: TayyaMetrics.icon))

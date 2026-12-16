@@ -31,7 +31,12 @@ struct PageText: Codable, Identifiable {
     let audioFolder: URL
     @Published private(set) var pageFolds: [PageFold] = []
     @Published var tool: Tool = .read
-    @Published var brush: InkBrush = .pen
+    private var priorEraseStyle: (brush: InkBrush, color: Color, width: Double)?
+    @Published var brush: InkBrush = .pen {
+        didSet {
+            if brush.isEraser && !oldValue.isEraser { priorEraseStyle = (oldValue == .selection ? .pen : oldValue, inkColor, inkWidth) }
+        }
+    }
     @Published var inkColor = TayyaTheme.brandInk
     @Published var inkWidth = 3.0
     @Published var inkGeometry: InkGeometryMode = .freehand
@@ -89,6 +94,10 @@ struct PageText: Codable, Identifiable {
         guard let pages = try? AudioPageIdentityStore(folder: audioFolder).identities(pageCount: document.pageCount),
               pages.indices.contains(page - 1) else { return nil }
         return pageFolds.first { $0.pageID == pages[page - 1] }
+    }
+    func finishErasing(temporary: Bool) {
+        guard temporary, brush.isEraser, let style = priorEraseStyle else { return }
+        brush = style.brush; inkColor = style.color; inkWidth = style.width
     }
     func setPageFold(category: PageFoldCategory?) {
         do {
@@ -1408,6 +1417,9 @@ struct NativePDF: UIViewRepresentable {
                     workspace.selectedInkCount = canvas.precisionInk.selectedIndices.count
                     workspace.selectionAllowsGeometry = canvas.precisionInk.selectionAllowsGeometry
                 }
+            }
+            canvas.precisionInk.didFinishErasing = { [weak workspace] in
+                workspace?.finishErasing(temporary: InkEraserPreferences.temporary)
             }
             canvas.precisionInk.didCommit = { [weak self, weak canvas] _, reason in
                 guard let self, let canvas else { return }

@@ -75,3 +75,17 @@ Original InkBrush.eraser is PKEraserTool(.vector), not a selective or bitmap era
 - Next native run 49909975175 uses e3c9e6d6c626f1889b4f2b6c547a71d192495f2d; fixed compiler shadowing and strengthened F01 error isolation and library navigation. Waiting without duplicate native dispatch. Read-only planning and tests-first file SelectiveEraserTests started locally for F02; no F02 production changes yet.
 
 - Confirmed iPad run 49909975175 job 153820215141: 5 PageFoldTests + 7 PageRemovalTests + 5 StudioDataCompatibilityTests PASS (17/17). UI failed at PageFoldUITests.swift:17 because the new native toolbar Menu exposed 36pt height rather than 44. Actual layout failure, not permission/timing. Small production fix moves the same action into the existing measured page navigation controls (both horizontal and adaptive branches) with plain style. No new row or PDF overlay added and 44pt assertion preserved. iPhone result still pending. Next run should select only the UI case because storage code is unchanged since the successful iPad 17-case result.
+
+- Final e3c9e6d evidence: BOTH devices passed all 17 storage/page removal/compatibility cases. BOTH failed only the new UI minimum-height contract (actual 36pt). No data loss found in these cases. Source a707de556fb8662c7e893606e774405160cae433 changes placement/styles and selects only PageFoldUITests; run 49912308080 queued. It is not a repeat of passed data tests. Local source matches remote, no application data/version/signing changes.
+- GitHub official job logs successfully supplied results when CLI artifact redirect returned HTTP403. Saved concise unmodified native result lines in /workspace/shared/study-run-49909975175-{ipad,phone}-summary.txt. Original xcresults retained by GitHub workflow artifacts.
+
+### F02 implementation started while external F01 runner is queued
+
+Ruling: F01 has completed production changes and both-device data gates, but its UI acceptance is awaiting macOS capacity. Proceed with independent F02 tests/production preparation without declaring F01 done or dispatching duplicate F01 tests. All F02 changes remain local until a focused batch is selected.
+
+- Tests written first for selective type-vs-color behavior, canceled gesture retaining exact data, one Undo/Redo per erase on both real canvas types, exact prior tool restoration, and durable production PDF coordinator save/export. Native RED not executed locally (no Swift/Xcode); no fabricated RED claim.
+- F02 keeps old InkBrush raw values and eraser AX ID. Adds ink-only/highlight-only whole-stroke erasers, an explicit native bitmap eraser, and an opt-in UserDefaults temporary preference. Selective gesture uses the original PrecisionInkController commit path and independent native UndoManagers. No storage format changed. Notes and document owners restore their own previous type/color/width only if eraser still selected.
+- Core APIs: InkSelectiveErasing.removing(in:along:target:radius:); PrecisionInkController.begin/update/finishSelectiveErase; PDFWorkspace.finishErasing(temporary:); MarginEditorState.finishErasing(temporary:).
+- F02 status: local unverified. F03–F16 remain unstarted.
+
+- F02 local Tools suite 54/54 and diff whitespace checks passed. Prepared five native eraser contracts and one UI contract plus original precision controller/persistence and independent Undo regression suites. F01 fixed-layout run 49912308080 still active; no repeat of its successful data gates. New F02 batch is a separate feature, not a rerun of identical code.

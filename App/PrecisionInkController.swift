@@ -7,6 +7,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
 @MainActor final class PrecisionInkController: NSObject, UIGestureRecognizerDelegate {
     weak var canvas: PKCanvasView?
     var didCommit: ((PKDrawing, InkCommitReason) -> Void)?
+    var didFinishErasing: (() -> Void)?
     var selectionDidChange: ((Int) -> Void)?
     private(set) var selectedIndices: [Int] = []
     private(set) var isApplying = false
@@ -25,6 +26,9 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
     let endpointGesture = InkPanGestureRecognizer()
     private let notesLasso = UIPanGestureRecognizer()
     private let handles = CAShapeLayer()
+    private var eraseBase: PKDrawing?
+    private var erasePoints: [CGPoint] = []
+    let eraseGesture = InkPanGestureRecognizer()
     private var copiedInk: PKDrawing?
     private var polygon: [CGPoint] = []
     private var endpointIndex: Int?
@@ -65,6 +69,11 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         notesLasso.maximumNumberOfTouches = 1; notesLasso.delegate = self; notesLasso.isEnabled = false
         notesLasso.require(toFail: endpointGesture)
         tapGesture.require(toFail: endpointGesture)
+        eraseGesture.addTarget(self, action: #selector(erase(_:)))
+        eraseGesture.maximumNumberOfTouches = 1
+        eraseGesture.delegate = self; eraseGesture.isEnabled = false
+        tapGesture.require(toFail: eraseGesture)
+        canvas.addGestureRecognizer(eraseGesture)
         canvas.addGestureRecognizer(lineGesture); canvas.addGestureRecognizer(tapGesture)
         canvas.addGestureRecognizer(endpointGesture)
         if canvas is MarginCanvas { canvas.addGestureRecognizer(notesLasso) }
@@ -184,8 +193,8 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
     func configure(mode: InkGeometryMode, selection: Bool, ruler: Bool, brush: InkBrush, color: UIColor, width: CGFloat, enabled: Bool, writable: Bool = true) {
         let value = Configuration(mode: mode, selection: selection, ruler: ruler, brush: brush, color: color, width: width, enabled: enabled, writable: writable)
         if nativeActive { pendingConfiguration = value; return }
-        if lineStart != nil || endpointIndex != nil {
-            if value.enabled && value.writable && value.mode == configuration?.mode && value.selection == configuration?.selection {
+        if lineStart != nil || endpointIndex != nil || eraseBase != nil {
+            if value.enabled && value.writable && value.mode == configuration?.mode && value.selection == configuration?.selection && (eraseBase == nil || value.brush == configuration?.brush) {
                 pendingConfiguration = value; return
             }
             cancelInteraction()
@@ -200,19 +209,21 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         let old = configuration
         configuration = value
         if value.selection != old?.selection || !value.enabled { clearSelection() }
-        let direct = value.enabled && value.writable && !value.selection && value.mode != .freehand && value.brush != .eraser
+        let direct = value.enabled && value.writable && !value.selection && value.mode != .freehand && !value.brush.isEraser
         if old?.mode != value.mode || old?.selection != value.selection || old?.enabled != value.enabled || old?.writable != value.writable {
             // A pending first contact belongs to the old tool, even if its pan
             // has not crossed the recognition threshold yet.
             lineGesture.isEnabled = false; endpointGesture.isEnabled = false
         }
-        let native = value.enabled && value.writable && !value.selection && !direct
+        let selectiveErase = value.enabled && value.writable && !value.selection && value.brush.selectiveTarget != nil
+        let native = value.enabled && value.writable && !value.selection && !direct && !selectiveErase
         if canvas.drawingGestureRecognizer.isEnabled != native { canvas.drawingGestureRecognizer.isEnabled = native }
         lineGesture.isEnabled = direct
-        tapGesture.isEnabled = value.enabled && value.writable && value.selection
+        eraseGesture.isEnabled = selectiveErase
+        tapGesture.isEnabled = value.enabled && value.writable && (value.selection || selectiveErase)
         endpointGesture.isEnabled = value.enabled && value.writable && value.selection
         notesLasso.isEnabled = value.enabled && value.writable && value.selection && canvas is MarginCanvas
-        let ruler = native && value.ruler && value.brush != .eraser
+        let ruler = native && value.ruler && !value.brush.isEraser
         if canvas.isRulerActive != ruler { canvas.isRulerActive = ruler }
         if old?.brush != value.brush || old?.color != value.color || old?.width != value.width {
             canvas.tool = value.brush.tool(color: value.color, width: value.width)
@@ -235,15 +246,18 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         return false
     }
     func nativeToolEnded() {
+        let erased = configuration?.brush.isEraser == true
         nativeActive = false; updateHistoryAvailability()
         applyPendingConfiguration()
+        if erased { didFinishErasing?() }
     }
     private func applyPendingConfiguration() {
         if let pending = pendingConfiguration { pendingConfiguration = nil; apply(pending) }
     }
     func cancelInteraction() {
-        let hadInteraction = lineStart != nil || endpointIndex != nil
+        let hadInteraction = lineStart != nil || endpointIndex != nil || eraseBase != nil
         guard hadInteraction || !polygon.isEmpty else { return }
+        eraseBase = nil; erasePoints = []
         lineStart = nil; lineBase = nil; lineStyle = nil; preview.path = nil
         if !polygon.isEmpty { selectionOutline.path = nil }
         endpointIndex = nil; endpointBase = nil; endpointLocations = nil; polygon = []
@@ -251,11 +265,11 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         if hadInteraction { (canvas as? MarginCanvas)?.finishedUsingTool() }
     }
     private func updateHistoryAvailability() {
-        (canvas?.undoManager as? CanvasUndoManager)?.interactionActive = nativeActive || lineStart != nil || endpointIndex != nil
+        (canvas?.undoManager as? CanvasUndoManager)?.interactionActive = nativeActive || lineStart != nil || endpointIndex != nil || eraseBase != nil
     }
     func resetForLoadedPage() {
         pendingConfiguration = nil; cancelInteraction(); clearSelection(); nativeActive = false; assignedBytes = nil
-        let recognizers: [UIGestureRecognizer] = [lineGesture, endpointGesture, tapGesture, notesLasso]
+        let recognizers: [UIGestureRecognizer] = [lineGesture, endpointGesture, tapGesture, notesLasso, eraseGesture]
         for recognizer in recognizers {
             let enabled = recognizer.isEnabled
             recognizer.isEnabled = false; recognizer.isEnabled = enabled
@@ -263,9 +277,47 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         updateHistoryAvailability()
     }
 
+    func beginSelectiveErase(at point: CGPoint) {
+        guard let canvas, let value = configuration, value.enabled, value.writable,
+              !value.selection, value.brush.selectiveTarget != nil, !nativeActive,
+              point.x.isFinite, point.y.isFinite else { return }
+        clearSelection()
+        eraseBase = canvas.drawing
+        erasePoints = [Self.drawingPoint(point, in: canvas)]
+        updateHistoryAvailability()
+        (canvas as? MarginCanvas)?.usingTool = true
+    }
+    func updateSelectiveErase(to point: CGPoint) {
+        guard let canvas, eraseBase != nil, point.x.isFinite, point.y.isFinite else { return }
+        erasePoints.append(Self.drawingPoint(point, in: canvas))
+        let path = UIBezierPath(ovalIn: CGRect(x: point.x - 12, y: point.y - 12, width: 24, height: 24))
+        preview.lineWidth = 2; preview.strokeColor = UIColor.secondaryLabel.cgColor; preview.path = path.cgPath
+    }
+    @discardableResult func finishSelectiveErase(at point: CGPoint) -> Bool {
+        guard let canvas, let original = eraseBase, let value = configuration,
+              let target = value.brush.selectiveTarget else { return false }
+        defer { cancelInteraction(); applyPendingConfiguration(); didFinishErasing?() }
+        updateSelectiveErase(to: point)
+        guard original.dataRepresentation() == canvas.drawing.dataRepresentation(),
+              let result = InkSelectiveErasing.removing(in: original, along: erasePoints, target: target,
+                                                       radius: max(6, value.width * 2) / max(canvas.zoomScale, 0.001)) else { return false }
+        return replaceDrawing(result, reason: .edit, actionName: TayyaLocalized("مسح انتقائي"))
+    }
+    @objc private func erase(_ gesture: UIPanGestureRecognizer) {
+        guard let canvas else { return }
+        let point = gesture.location(in: canvas)
+        switch gesture.state {
+        case .began: beginSelectiveErase(at: Self.initialPoint(of: gesture, in: canvas))
+        case .changed: updateSelectiveErase(to: point)
+        case .ended: finishSelectiveErase(at: point)
+        case .cancelled, .failed: cancelInteraction(); applyPendingConfiguration()
+        default: break
+        }
+    }
+
     func beginLine(at point: CGPoint) {
         guard let canvas, let value = configuration, value.enabled, value.writable, !value.selection,
-              value.mode != .freehand, value.brush != .eraser, !nativeActive else { return }
+              value.mode != .freehand, !value.brush.isEraser, !nativeActive else { return }
         clearSelection()
         lineStart = Self.drawingPoint(point, in: canvas); lineBase = canvas.drawing
         updateHistoryAvailability()
@@ -311,6 +363,11 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         return CGPoint(x: point.x - movement.x, y: point.y - movement.y)
     }
     @objc private func selectAtTap(_ gesture: UITapGestureRecognizer) {
+        if let canvas, gesture.state == .ended, configuration?.brush.selectiveTarget != nil, configuration?.selection == false {
+            let point = gesture.location(in: canvas)
+            beginSelectiveErase(at: point); finishSelectiveErase(at: point)
+            return
+        }
         guard let canvas, gesture.state == .ended else { return }
         let point = Self.drawingPoint(gesture.location(in: canvas), in: canvas)
         let index = InkStrokeEditing.hitIndex(in: canvas.drawing, at: point, tolerance: 12 / max(canvas.zoomScale, 0.001))
@@ -398,6 +455,14 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
             guard configuration?.selection == true, let ends = visibleEndpoints() else { return false }
             let point = Self.initialPoint(of: endpointGesture, in: canvas)
             return min(hypot(point.x - ends.0.x, point.y - ends.0.y), hypot(point.x - ends.1.x, point.y - ends.1.y)) <= 22
+        }
+        if gestureRecognizer === tapGesture && configuration?.brush.selectiveTarget != nil {
+            return configuration?.enabled == true && configuration?.writable == true && configuration?.selection == false
+        }
+        if gestureRecognizer === eraseGesture {
+            return configuration?.enabled == true && configuration?.writable == true && configuration?.selection == false
+                && configuration?.brush.selectiveTarget != nil && eraseGesture.numberOfTouches <= 1
+                && canvas.bounds.contains(eraseGesture.location(in: canvas))
         }
         if gestureRecognizer === lineGesture {
             return configuration?.enabled == true && configuration?.selection == false && lineGesture.numberOfTouches <= 1

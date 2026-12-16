@@ -297,3 +297,9 @@
 "سؤال متوقع" = "Expected question";
 "لم أفهمها" = "Not understood";
 "تحتاج شرحًا" = "Needs explanation";
+"مسح الحبر فقط" = "Erase ink only";
+"مسح التظليل فقط" = "Erase highlights only";
+"مسح جزئي" = "Partial eraser";
+"العودة للقلم بعد المسح" = "Return to pen after erasing";
+"المسح الانتقائي يزيل الخط كاملًا حسب نوعه." = "Selective erasing removes whole strokes of the selected type.";
+"مسح انتقائي" = "Selective erasing";

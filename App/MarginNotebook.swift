@@ -185,11 +185,20 @@ final class MarginCanvas: PKCanvasView {
 @MainActor final class MarginEditorState: ObservableObject {
     @Published var handwriting = false
     @Published var drawing = true
-    @Published var brush: InkBrush = .pen
+    private var priorEraseStyle: (brush: InkBrush, color: Color, width: Double)?
+    @Published var brush: InkBrush = .pen {
+        didSet {
+            if brush.isEraser && !oldValue.isEraser { priorEraseStyle = (oldValue == .selection ? .pen : oldValue, color, width) }
+        }
+    }
     @Published var color = TayyaTheme.brandInk
     @Published var width = 3.0
     @Published var inkGeometry: InkGeometryMode = .freehand
     @Published var inkRuler = false
+    func finishErasing(temporary: Bool) {
+        guard temporary, brush.isEraser, let style = priorEraseStyle else { return }
+        brush = style.brush; color = style.color; width = style.width
+    }
 }
 @MainActor final class MarginCanvasControl: ObservableObject {
     weak var canvas: MarginCanvas?
@@ -214,16 +223,24 @@ final class MarginCanvas: PKCanvasView {
 }
 enum InkBrush: String, CaseIterable, Identifiable, Codable {
     case pen = "قلم", pencil = "رصاص", marker = "تظليل", eraser = "ممحاة", selection = "تحديد"
+    case inkEraser = "مسح الحبر فقط", highlightEraser = "مسح التظليل فقط", pixelEraser = "مسح جزئي"
     var id: String { rawValue }
+    var isEraser: Bool { self == .eraser || self == .inkEraser || self == .highlightEraser || self == .pixelEraser }
+    var selectiveTarget: InkEraseTarget? {
+        if self == .inkEraser { return .ink }
+        if self == .highlightEraser { return .highlight }
+        return nil
+    }
     var symbol: String {
-        switch self { case .pen: return "pencil.tip"; case .pencil: return "pencil"; case .marker: return "highlighter"; case .eraser: return "eraser"; case .selection: return "lasso" }
+        switch self { case .pen: return "pencil.tip"; case .pencil: return "pencil"; case .marker: return "highlighter"; case .eraser, .inkEraser, .highlightEraser, .pixelEraser: return "eraser"; case .selection: return "lasso" }
     }
     func tool(color: UIColor, width: CGFloat) -> PKTool {
         switch self {
         case .pen: return PKInkingTool(.pen, color: color, width: width)
         case .pencil: return PKInkingTool(.pencil, color: color, width: width)
         case .marker: return PKInkingTool(.marker, color: color.withAlphaComponent(0.4), width: width * 4)
-        case .eraser: return PKEraserTool(.vector)
+        case .eraser, .inkEraser, .highlightEraser: return PKEraserTool(.vector)
+        case .pixelEraser: return PKEraserTool(.bitmap)
         case .selection: return PKLassoTool()
         }
     }
@@ -235,6 +252,7 @@ struct InkToolbar: View {
     @Binding var width: Double
     var geometry: Binding<InkGeometryMode> = .constant(.freehand)
     var ruler: Binding<Bool> = .constant(false)
+    @AppStorage(InkEraserPreferences.temporaryKey) private var temporaryEraser = false
     @State private var showingColorPicker = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -251,8 +269,12 @@ struct InkToolbar: View {
                             geometry.wrappedValue = .freehand; ruler.wrappedValue = false
                             brush = item
                             NativeToolActionTrace.record("brush=\(brush.rawValue); width=\(width)")
-                        }.accessibilityIdentifier("inkBrushOption-\(item.symbol)")
+                        }.accessibilityIdentifier(item == .eraser ? "inkBrushOption-eraser" : item == .inkEraser ? "inkBrushOption-inkEraser" : item == .highlightEraser ? "inkBrushOption-highlightEraser" : item == .pixelEraser ? "inkBrushOption-pixelEraser" : "inkBrushOption-\(item.symbol)")
                     }
+                    Divider()
+                    Toggle(TayyaLocalized("العودة للقلم بعد المسح"), isOn: $temporaryEraser)
+                        .accessibilityIdentifier("temporaryEraser")
+                    Text(TayyaLocalized("المسح الانتقائي يزيل الخط كاملًا حسب نوعه."))
                 }
                 label: {
                     Group {
@@ -407,6 +429,7 @@ struct MarginNotebook: UIViewRepresentable {
     var inkGeometry: InkGeometryMode = .freehand
     var inkRuler = false
     var savedEdit: ((PKDrawing) -> Void)?
+    var finishedErasing: (() -> Void)?
     func makeCoordinator() -> Coordinator { Coordinator(saved: saved, failed: failed, savedDuringViewUpdate: savedDuringViewUpdate) }
     func makeUIView(context: Context) -> MarginCanvas {
         #if DEBUG
@@ -457,6 +480,7 @@ struct MarginNotebook: UIViewRepresentable {
         canvas.delegate = nil
     }
     private func configure(_ canvas: MarginCanvas, context: Context) {
+        canvas.precisionInk.didFinishErasing = finishedErasing
         let coordinator = context.coordinator
         #if DEBUG
         coordinator.traceCommitPhase(7)

@@ -47,6 +47,7 @@ struct PageText: Codable, Identifiable {
     @Published var editing: PageText?
     @Published var error: String?
     @Published var exported: URL?
+    @Published var hasShapeSuggestion = false
     @Published var selectedInkCount = 0
     @Published var canUndoPageDeletion = false
     @Published var saveState: SaveState = .saved
@@ -232,7 +233,7 @@ struct PageText: Codable, Identifiable {
         loadedThumbnails?.synchronize(document)
         inkFailures.removeAll(); readableInk.removeAll()
         page = max(1, min(requested, document.pageCount)); inkStrokeCount = savedInkCount(on: page - 1)
-        selectedInkCount = 0; editing = nil
+        selectedInkCount = 0; hasShapeSuggestion = false; editing = nil
     }
     func export() {
         exported = nil
@@ -1237,6 +1238,7 @@ final class ResizingPDFView: PDFView {
     }
 }
 struct NativePDF: UIViewRepresentable {
+    @ObservedObject var shapePreferences = InkShapePreferences.shared
     @ObservedObject var workspace: PDFWorkspace
     var presented = true
     func makeCoordinator() -> Coordinator { Coordinator(workspace: workspace) }
@@ -1252,6 +1254,7 @@ struct NativePDF: UIViewRepresentable {
         // Register the overlay provider before PDFKit creates visible page views.
         // Assigning it after the document can leave the first page without ink.
         workspace.view = view
+        context.coordinator.assistShapes = shapePreferences.enabled
         view.pageOverlayViewProvider = context.coordinator
         view.document = workspace.document; view.autoScales = true; view.displayMode = .singlePageContinuous
         view.backgroundColor = UIColor(red: 0.92, green: 0.94, blue: 0.92, alpha: 1)
@@ -1290,7 +1293,7 @@ struct NativePDF: UIViewRepresentable {
                 if let view = view as? ResizingPDFView { view.navigate(to: page) } else { view.go(to: page) }
             }
         }
-        context.coordinator.setDrawing(workspace.tool == .ink || workspace.tool == .lasso)
+        context.coordinator.setDrawing(workspace.tool == .ink || workspace.tool == .lasso, assistShapes: shapePreferences.enabled)
     }
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
         coordinator.flushPendingInk()
@@ -1309,6 +1312,7 @@ struct NativePDF: UIViewRepresentable {
         private var appliedColor: Color?
         private var appliedWidth: Double?
         var enabled = false
+        var assistShapes = false
         var dragging: PageText?
         var dragOrigin: CGPoint?
         init(workspace: PDFWorkspace) { self.workspace = workspace }
@@ -1318,6 +1322,7 @@ struct NativePDF: UIViewRepresentable {
             let index = workspace.document.index(for: page)
             guard index >= 0, index < workspace.document.pageCount else { return }
             if workspace.page != index + 1 { workspace.page = index + 1 }
+            workspace.hasShapeSuggestion = canvases[index]?.precisionInk.hasShapeSuggestion ?? false
             let count = canvases[index]?.drawing.strokes.count ?? workspace.savedInkCount(on: index)
             if workspace.inkStrokeCount != count { workspace.inkStrokeCount = count }
             if enabled {
@@ -1362,7 +1367,8 @@ struct NativePDF: UIViewRepresentable {
             if gesture.state == .ended { workspace.saveText(item); dragging = nil; dragOrigin = nil }
             if gesture.state == .cancelled || gesture.state == .failed { if let original = dragging { workspace.previewPosition(original) }; dragging = nil; dragOrigin = nil }
         }
-        func setDrawing(_ value: Bool) {
+        func setDrawing(_ value: Bool, assistShapes: Bool = false) {
+            self.assistShapes = assistShapes
             #if DEBUG
             NativeInkOwnershipTrace.record(19)
             #endif
@@ -1375,7 +1381,7 @@ struct NativePDF: UIViewRepresentable {
                 canvas.enableLasso(workspace.tool == .lasso)
                 canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso,
                     ruler: workspace.inkRuler, brush: workspace.brush, color: UIColor(workspace.inkColor), width: workspace.inkWidth,
-                    enabled: value, writable: workspace.canWriteInk(on: canvas.tag))
+                    enabled: value, writable: workspace.canWriteInk(on: canvas.tag), assistShapes: assistShapes)
             }
             appliedBrush = workspace.brush; appliedColor = workspace.inkColor; appliedWidth = workspace.inkWidth
             guard enabled != value else { return }
@@ -1432,6 +1438,10 @@ struct NativePDF: UIViewRepresentable {
                     workspace.selectionAllowsGeometry = canvas.precisionInk.selectionAllowsGeometry
                 }
             }
+            canvas.precisionInk.shapeSuggestionChanged = { [weak workspace, weak canvas] available in
+                guard let workspace, let canvas, canvas.tag == workspace.page - 1 else { return }
+                workspace.hasShapeSuggestion = available
+            }
             canvas.precisionInk.didFinishErasing = { [weak workspace] in
                 workspace?.finishErasing(temporary: InkEraserPreferences.temporary)
             }
@@ -1441,7 +1451,7 @@ struct NativePDF: UIViewRepresentable {
             }
             canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso,
                 ruler: workspace.inkRuler, brush: workspace.brush, color: UIColor(workspace.inkColor), width: workspace.inkWidth,
-                enabled: enabled, writable: workspace.canWriteInk(on: index))
+                enabled: enabled, writable: workspace.canWriteInk(on: index), assistShapes: assistShapes)
             lastStrokeCounts[index] = canvas.drawing.strokes.count
             canvases[index] = canvas
             return canvas

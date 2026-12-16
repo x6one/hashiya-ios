@@ -8,6 +8,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
     weak var canvas: PKCanvasView?
     var didCommit: ((PKDrawing, InkCommitReason) -> Void)?
     var didFinishErasing: (() -> Void)?
+    var shapeSuggestionChanged: ((Bool) -> Void)?
     var selectionDidChange: ((Int) -> Void)?
     private(set) var selectedIndices: [Int] = []
     private(set) var isApplying = false
@@ -29,6 +30,13 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
     private var eraseBase: PKDrawing?
     private var erasePoints: [CGPoint] = []
     let eraseGesture = InkPanGestureRecognizer()
+    let shapeGesture = ShapePauseGestureRecognizer()
+    private let shapeOutline = CAShapeLayer()
+    private var pausedShape: InkRecognizedShape?
+    private var shapeStartCount: Int?
+    private var shapeDrawing: Data?
+    private var suggestedStroke: PKStroke?
+    var hasShapeSuggestion: Bool { suggestedStroke != nil }
     private var copiedInk: PKDrawing?
     private var polygon: [CGPoint] = []
     private var endpointIndex: Int?
@@ -53,6 +61,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         var width: CGFloat
         var enabled: Bool
         var writable: Bool
+        var assistShapes: Bool
     }
 
     init(canvas: PKCanvasView) {
@@ -73,6 +82,17 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         eraseGesture.maximumNumberOfTouches = 1
         eraseGesture.delegate = self; eraseGesture.isEnabled = false
         tapGesture.require(toFail: eraseGesture)
+        shapeGesture.cancelsTouchesInView = false
+        shapeGesture.delaysTouchesBegan = false; shapeGesture.delaysTouchesEnded = false
+        shapeGesture.delegate = self; shapeGesture.isEnabled = false
+        shapeGesture.paused = { [weak self] points in self?.previewShape(points) }
+        shapeGesture.moved = { [weak self] in self?.pausedShape = nil; self?.shapeOutline.path = nil }
+        shapeGesture.canceled = { [weak self] in self?.clearShapeSuggestion() }
+        shapeOutline.fillColor = UIColor.clear.cgColor
+        shapeOutline.strokeColor = UIColor(red: 0.14, green: 0.30, blue: 0.26, alpha: 1).cgColor
+        shapeOutline.lineWidth = 2; shapeOutline.lineDashPattern = [5, 4]; shapeOutline.zPosition = 104
+        shapeOutline.actions = ["path": NSNull(), "hidden": NSNull()]
+        canvas.addGestureRecognizer(shapeGesture)
         canvas.addGestureRecognizer(eraseGesture)
         canvas.addGestureRecognizer(lineGesture); canvas.addGestureRecognizer(tapGesture)
         canvas.addGestureRecognizer(endpointGesture)
@@ -142,8 +162,10 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
 
     @discardableResult func perform(_ action: String) -> Bool {
         guard let canvas else { return false }
-        if action == "undo" { canvas.undoManager?.undo(); return true }
-        if action == "redo" { canvas.undoManager?.redo(); return true }
+        if action == "confirm-shape" { return confirmShape() }
+        if action == "dismiss-shape" { clearShapeSuggestion(); return true }
+        if action == "undo" { clearShapeSuggestion(); canvas.undoManager?.undo(); return true }
+        if action == "redo" { clearShapeSuggestion(); canvas.undoManager?.redo(); return true }
         if action == "straighten" { return editSelection(.straighten) }
         let colors: [String: UIColor] = ["red": .systemRed, "blue": .systemBlue, "green": UIColor(red: 0.14, green: 0.30, blue: 0.26, alpha: 1), "black": .black, "yellow": .systemYellow]
         if action.hasPrefix("rgba:") {
@@ -190,8 +212,8 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         if changed { select(selected) }; return changed
     }
 
-    func configure(mode: InkGeometryMode, selection: Bool, ruler: Bool, brush: InkBrush, color: UIColor, width: CGFloat, enabled: Bool, writable: Bool = true) {
-        let value = Configuration(mode: mode, selection: selection, ruler: ruler, brush: brush, color: color, width: width, enabled: enabled, writable: writable)
+    func configure(mode: InkGeometryMode, selection: Bool, ruler: Bool, brush: InkBrush, color: UIColor, width: CGFloat, enabled: Bool, writable: Bool = true, assistShapes: Bool = false) {
+        let value = Configuration(mode: mode, selection: selection, ruler: ruler, brush: brush, color: color, width: width, enabled: enabled, writable: writable, assistShapes: assistShapes)
         if nativeActive { pendingConfiguration = value; return }
         if lineStart != nil || endpointIndex != nil || eraseBase != nil {
             if value.enabled && value.writable && value.mode == configuration?.mode && value.selection == configuration?.selection && (eraseBase == nil || value.brush == configuration?.brush) {
@@ -219,6 +241,13 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         let native = value.enabled && value.writable && !value.selection && !direct && !selectiveErase
         lineGesture.isEnabled = direct
         eraseGesture.isEnabled = selectiveErase
+        shapeGesture.isEnabled = value.assistShapes && native && value.mode == .freehand && !value.brush.isEraser && !value.ruler
+        if shapeGesture.isEnabled {
+            if shapeOutline.superlayer == nil { shapeOutline.contentsScale = canvas.layer.contentsScale; canvas.layer.addSublayer(shapeOutline) }
+        } else {
+            shapeOutline.removeFromSuperlayer()
+            clearShapeSuggestion()
+        }
         tapGesture.isEnabled = value.enabled && value.writable && (value.selection || selectiveErase)
         endpointGesture.isEnabled = value.enabled && value.writable && value.selection
         notesLasso.isEnabled = value.enabled && value.writable && value.selection && canvas is MarginCanvas
@@ -232,6 +261,8 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         if canvas.drawingGestureRecognizer.isEnabled != native { canvas.drawingGestureRecognizer.isEnabled = native }
     }
     func nativeToolBegan() {
+        clearShapeSuggestion()
+        shapeStartCount = shapeGesture.isEnabled ? canvas?.drawing.strokes.count : nil
         nativeActive = true; updateHistoryAvailability()
         assignedBytes = nil; cancelInteraction(); clearSelection()
     }
@@ -240,6 +271,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         guard let canvas else { return false }
         if isApplying { return true }
         if nativeActive { return false }
+        if let shapeDrawing, shapeDrawing != canvas.drawing.dataRepresentation() { clearShapeSuggestion() }
         guard selectionBytes != nil || assignedBytes != nil else { return false }
         let current = canvas.drawing.dataRepresentation()
         if selectionBytes != nil && selectionBytes != current { clearSelection() }
@@ -251,6 +283,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         let erased = configuration?.brush.isEraser == true
         nativeActive = false; updateHistoryAvailability()
         applyPendingConfiguration()
+        offerCompletedShape()
         if erased { didFinishErasing?() }
     }
     private func applyPendingConfiguration() {
@@ -270,13 +303,64 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         (canvas?.undoManager as? CanvasUndoManager)?.interactionActive = nativeActive || lineStart != nil || endpointIndex != nil || eraseBase != nil
     }
     func resetForLoadedPage() {
+        clearShapeSuggestion(); shapeStartCount = nil
         pendingConfiguration = nil; cancelInteraction(); clearSelection(); nativeActive = false; assignedBytes = nil
-        let recognizers: [UIGestureRecognizer] = [lineGesture, endpointGesture, tapGesture, notesLasso, eraseGesture]
+        let recognizers: [UIGestureRecognizer] = [lineGesture, endpointGesture, tapGesture, notesLasso, eraseGesture, shapeGesture]
         for recognizer in recognizers {
             let enabled = recognizer.isEnabled
             recognizer.isEnabled = false; recognizer.isEnabled = enabled
         }
         updateHistoryAvailability()
+    }
+
+    private func previewShape(_ points: [CGPoint]) {
+        guard let canvas, nativeActive, shapeGesture.isEnabled else { return }
+        let drawingPoints = points.map { Self.drawingPoint($0, in: canvas) }
+        guard let shape = InkShapeRecognition.detect(drawingPoints) else { return }
+        pausedShape = shape
+        drawShapeOutline(shape.outline, transform: .identity)
+    }
+    private func offerCompletedShape() {
+        defer { shapeStartCount = nil }
+        guard let canvas, pausedShape != nil, configuration?.assistShapes == true,
+              shapeGesture.isEnabled, let startCount = shapeStartCount,
+              canvas.drawing.strokes.count == startCount + 1,
+              let last = canvas.drawing.strokes.last,
+              let fitted = InkShapeRecognition.fittedStroke(last) else { return }
+        suggestedStroke = fitted
+        shapeDrawing = canvas.drawing.dataRepresentation()
+        drawShapeOutline(fitted.path.map(\.location), transform: fitted.transform)
+        publishShapeSuggestion()
+    }
+    /// Confirm only the unchanged completed native drawing. A stale preview can
+    /// never replace newer handwriting, erased masks or another loaded page.
+    @discardableResult func confirmShape() -> Bool {
+        guard let canvas, !nativeActive, let suggestedStroke, let original = shapeDrawing,
+              canvas.drawing.dataRepresentation() == original, !canvas.drawing.strokes.isEmpty else {
+            clearShapeSuggestion(); return false
+        }
+        var strokes = canvas.drawing.strokes
+        strokes[strokes.count - 1] = suggestedStroke
+        clearShapeSuggestion()
+        return replaceDrawing(PKDrawing(strokes: strokes), reason: .edit, actionName: TayyaLocalized("اعتماد الشكل"))
+    }
+    func clearShapeSuggestion() {
+        let changed = suggestedStroke != nil
+        suggestedStroke = nil; shapeDrawing = nil; pausedShape = nil; shapeOutline.path = nil
+        if changed { publishShapeSuggestion() }
+    }
+    private func publishShapeSuggestion() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.shapeSuggestionChanged?(self.hasShapeSuggestion)
+        }
+    }
+    private func drawShapeOutline(_ points: [CGPoint], transform: CGAffineTransform) {
+        guard let canvas, let first = points.first else { return }
+        let visual = transform.concatenating(CGAffineTransform(scaleX: canvas.zoomScale, y: canvas.zoomScale))
+        let path = UIBezierPath(); path.move(to: first.applying(visual))
+        for point in points.dropFirst() { path.addLine(to: point.applying(visual)) }
+        shapeOutline.path = path.cgPath
     }
 
     func beginSelectiveErase(at point: CGPoint) {
@@ -376,6 +460,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         select(index.map { [$0] } ?? [])
     }
     func viewportDidChange() {
+        if let suggestedStroke { drawShapeOutline(suggestedStroke.path.map(\.location), transform: suggestedStroke.transform) }
         guard !nativeActive, lineStart == nil, endpointIndex == nil, polygon.isEmpty, !selectedIndices.isEmpty else { return }
         updateSelectionOutline()
     }
@@ -451,7 +536,12 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         if gesture.state == .ended { select(InkSelection.indices(in: canvas.drawing, polygon: polygon)); polygon = [] }
         if gesture.state == .cancelled || gesture.state == .failed { clearSelection(); polygon = [] }
     }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === shapeGesture || otherGestureRecognizer === shapeGesture
+    }
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === shapeGesture { return shapeGesture.isEnabled }
         guard let canvas, !nativeActive else { return false }
         if gestureRecognizer === endpointGesture {
             guard configuration?.selection == true, let ends = visibleEndpoints() else { return false }

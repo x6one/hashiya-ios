@@ -113,10 +113,10 @@ struct DocumentChrome: View {
         case .ink:
             if editsNotes {
                 InkToolbar(brush: $editor.brush, color: $editor.color, width: $editor.width,
-                           geometry: $editor.inkGeometry, ruler: $editor.inkRuler, allowsWidthFit: true, compact: true, action: notesControl.action)
+                           geometry: $editor.inkGeometry, ruler: $editor.inkRuler, allowsWidthFit: true, compact: true, shapeAvailable: notesControl.hasShapeSuggestion, action: notesControl.action)
             } else {
                 InkToolbar(brush: $workspace.brush, color: $workspace.inkColor, width: $workspace.inkWidth,
-                           geometry: $workspace.inkGeometry, ruler: $workspace.inkRuler, compact: true) { action in
+                           geometry: $workspace.inkGeometry, ruler: $workspace.inkRuler, compact: true, shapeAvailable: workspace.hasShapeSuggestion) { action in
                     if action == "fit" { workspace.fit() } else { workspace.inkAction?(action) }
                 }
             }

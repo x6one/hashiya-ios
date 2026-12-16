@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct InkGeometryControls: View {
+    @ObservedObject var shapePreferences = InkShapePreferences.shared
     @Binding var mode: InkGeometryMode
     @Binding var ruler: Bool
     @Binding var brush: InkBrush
@@ -12,6 +13,11 @@ struct InkGeometryControls: View {
                     mode = item; ruler = false
                 }.accessibilityIdentifier("inkGeometry-" + item.rawValue)
             }
+            Divider()
+            Toggle(TayyaLocalized("مساعد الأشكال"), isOn: $shapePreferences.enabled)
+                .accessibilityIdentifier("shapeAssistToggle")
+                .accessibilityValue(TayyaLocalized(shapePreferences.enabled ? "مفعّل" : "متوقف"))
+            Text(TayyaLocalized("ارسم شكلًا وثبّت القلم، ثم اضغط اعتماد الشكل. رسمك يبقى حتى تؤكّد."))
         } label: {
             Image(systemName: mode.symbol).font(.system(size: TayyaMetrics.icon))
                 .foregroundStyle(mode == .freehand ? TayyaTheme.ink : TayyaTheme.brandInk)

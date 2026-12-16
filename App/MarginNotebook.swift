@@ -202,6 +202,7 @@ final class MarginCanvas: PKCanvasView {
 }
 @MainActor final class MarginCanvasControl: ObservableObject {
     weak var canvas: MarginCanvas?
+    @Published var hasShapeSuggestion = false
     @Published var selectedInkCount = 0
     @Published var selectionAllowsGeometry = false
     func action(_ name: String) {
@@ -258,6 +259,7 @@ struct InkToolbar: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var allowsWidthFit = false
     var compact = false
+    var shapeAvailable = false
     let action: (String) -> Void
     var body: some View {
         InkToolbarScrollView {
@@ -316,6 +318,12 @@ struct InkToolbar: View {
                     action("redo")
                 } label: { inkTarget("إعادة", symbol: "arrow.uturn.forward") }
                     .accessibilityIdentifier("inkRedo")
+                if shapeAvailable {
+                    Button { action("confirm-shape") } label: { inkTarget("اعتماد الشكل", symbol: "checkmark.circle") }
+                        .accessibilityIdentifier("confirmInkShape")
+                    Button { action("dismiss-shape") } label: { inkTarget("الإبقاء على الرسم", symbol: "xmark.circle") }
+                        .accessibilityIdentifier("dismissInkShape")
+                }
                 InkGeometryControls(mode: geometry, ruler: ruler, brush: $brush)
                 Button { action("fit") } label: { inkTarget("إظهار الورقة كاملة", symbol: "arrow.up.left.and.arrow.down.right") }
                     .accessibilityIdentifier("fitMargin")
@@ -417,6 +425,7 @@ private struct NativeInkColorPicker: UIViewControllerRepresentable {
     }
 }
 struct MarginNotebook: UIViewRepresentable {
+    @ObservedObject var shapePreferences = InkShapePreferences.shared
     let page: MarginPage
     let drawing: Bool
     let brush: InkBrush
@@ -481,6 +490,9 @@ struct MarginNotebook: UIViewRepresentable {
     }
     private func configure(_ canvas: MarginCanvas, context: Context) {
         canvas.precisionInk.didFinishErasing = finishedErasing
+        canvas.precisionInk.shapeSuggestionChanged = { [weak control = control] available in
+            control?.hasShapeSuggestion = available
+        }
         let coordinator = context.coordinator
         #if DEBUG
         coordinator.traceCommitPhase(7)
@@ -536,7 +548,7 @@ struct MarginNotebook: UIViewRepresentable {
                 control.selectionAllowsGeometry = canvas.precisionInk.selectionAllowsGeometry
             }
         }
-        coordinator.applyTool(to: canvas, brush: brush, color: color, width: width, mode: inkGeometry, ruler: inkRuler, enabled: drawing)
+        coordinator.applyTool(to: canvas, brush: brush, color: color, width: width, mode: inkGeometry, ruler: inkRuler, enabled: drawing, assistShapes: shapePreferences.enabled)
     }
     @MainActor final class Coordinator: NSObject, PKCanvasViewDelegate {
         var pageID: UUID?
@@ -576,10 +588,10 @@ struct MarginNotebook: UIViewRepresentable {
             self.saved = saved; self.failed = failed; self.savedDuringViewUpdate = savedDuringViewUpdate ?? saved
         }
         func applyTool(to canvas: PKCanvasView, brush: InkBrush, color: Color, width: Double,
-                       mode: InkGeometryMode = .freehand, ruler: Bool = false, enabled: Bool = true) {
+                       mode: InkGeometryMode = .freehand, ruler: Bool = false, enabled: Bool = true, assistShapes: Bool = false) {
             if let canvas = canvas as? MarginCanvas {
                 canvas.precisionInk.configure(mode: mode, selection: brush == .selection, ruler: ruler,
-                    brush: brush, color: UIColor(color), width: width, enabled: enabled, writable: inkReadable)
+                    brush: brush, color: UIColor(color), width: width, enabled: enabled, writable: inkReadable, assistShapes: assistShapes)
                 return
             }
             // Saving a stroke publishes a new page and updates this representable.

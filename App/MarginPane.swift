@@ -171,7 +171,7 @@ private struct MarginPaneContent: View {
         }
     }
     private var inkControls: some View {
-        InkToolbar(brush: $editor.brush, color: $editor.color, width: $editor.width, geometry: $editor.inkGeometry, ruler: $editor.inkRuler, allowsWidthFit: true, action: canvasControl.action)
+        InkToolbar(brush: $editor.brush, color: $editor.color, width: $editor.width, geometry: $editor.inkGeometry, ruler: $editor.inkRuler, allowsWidthFit: true, shapeAvailable: canvasControl.hasShapeSuggestion, action: canvasControl.action)
             .frame(minHeight: 44)
     }
     private func header(compactChrome: Bool) -> some View {

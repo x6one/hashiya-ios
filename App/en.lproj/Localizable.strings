@@ -303,3 +303,8 @@
 "العودة للقلم بعد المسح" = "Return to pen after erasing";
 "المسح الانتقائي يزيل الخط كاملًا حسب نوعه." = "Selective erasing removes whole strokes of the selected type.";
 "مسح انتقائي" = "Selective erasing";
+"مساعد الأشكال" = "Shape assist";
+"اعتماد الشكل" = "Confirm shape";
+"الإبقاء على الرسم" = "Keep drawing";
+"ارسم شكلًا وثبّت القلم، ثم اضغط اعتماد الشكل. رسمك يبقى حتى تؤكّد." = "Draw a shape and hold still, then confirm. Your drawing stays unchanged until confirmation.";
+"مفعّل" = "On";

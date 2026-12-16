@@ -63,6 +63,25 @@ final class PageFoldTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: store.url), duplicate)
     }
 
+    @MainActor func testDamagedFoldIndexDoesNotDisableUnrelatedDocumentEditing() throws {
+        let root = try directory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = LibraryStore(root: root, seedDemo: false)
+        library.create("Independent ink and folds")
+        let note = try XCTUnwrap(library.notebooks.first)
+        let folder = root.appendingPathComponent(note.id.uuidString + "-audio/linked")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let bytes = Data("broken fold index".utf8)
+        let url = PageFoldStore(folder: folder).url
+        try bytes.write(to: url)
+        let workspace = PDFWorkspace(note: note, root: root)
+        XCTAssertNotNil(workspace.error)
+        workspace.saveText(PageText(page: 0, text: "Still writable", x: 20, y: 30))
+        XCTAssertEqual(PDFWorkspace(note: note, root: root).texts.first?.text, "Still writable")
+        workspace.setPageFold(category: .important)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+    }
+
     @MainActor func testPageDeletionUndoAndBackupKeepFoldsAndOriginalBytes() async throws {
         let root = try directory(), restoredRoot = try directory()
         defer {

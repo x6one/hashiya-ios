@@ -1,6 +1,18 @@
 import SwiftUI
 import PDFKit
 
+private extension PageFoldCategory {
+    var tint: Color {
+        switch self {
+        case .important: return TayyaTheme.ink
+        case .review: return .orange
+        case .question: return .blue
+        case .unclear: return TayyaTheme.destructive
+        case .explanation: return .purple
+        }
+    }
+}
+
 struct PageFoldActions: View {
     @ObservedObject var workspace: PDFWorkspace
     var compact = false
@@ -72,7 +84,7 @@ struct PageFoldsScreen: View {
                 if loading { ProgressView() }
                 if let failure { Text(failure).foregroundStyle(TayyaTheme.destructive) }
                 if !loading && failure == nil && filtered.isEmpty {
-                    Text(TayyaLocalized("اطوِ الصفحات المهمة من إجراءات المستند لتجدها هنا."))
+                    Text(TayyaLocalized("اطوِ الصفحات المهمة من شريط المستند لتجدها هنا."))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(filtered) { entry in
@@ -93,8 +105,12 @@ struct PageFoldsScreen: View {
     private func row(_ entry: LibraryPageFold, page: Int?) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(entry.notebook.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-            Label(TayyaLocalized(entry.fold.category?.title ?? "بدون تصنيف"), systemImage: entry.fold.category?.symbol ?? "bookmark")
-                .foregroundStyle(TayyaTheme.ink)
+            Label {
+                Text(TayyaLocalized(entry.fold.category?.title ?? "بدون تصنيف")).foregroundStyle(TayyaTheme.ink)
+            } icon: {
+                Image(systemName: entry.fold.category?.symbol ?? "bookmark")
+                    .foregroundStyle(entry.fold.category?.tint ?? TayyaTheme.ink)
+            }
             if let page { Text(String(format: TayyaLocalized("صفحة %d"), page)).font(.subheadline) }
             else { Text(TayyaLocalized("الصفحة محذوفة — الطيّة محفوظة للاستعادة")).foregroundStyle(TayyaTheme.detail) }
         }.frame(minHeight: 44).padding(.vertical, 4)

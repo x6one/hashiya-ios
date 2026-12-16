@@ -23,6 +23,21 @@ jobs:
           python3 Tools/select_app_xcode.py
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
+      - name: Check changed Swift files only
+        if: matrix.family == 'iPhone'
+        run: |
+          for tool in swiftlint swiftformat; do
+            command -v "$tool" >/dev/null || brew install "$tool"
+          done
+          git fetch --no-tags --depth=1 origin 5f4f81bf7575cc2ab4407c45f1507a55ddac3ef4
+          python3 - <<'PY'
+          import subprocess
+          paths=subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMR','5f4f81bf7575cc2ab4407c45f1507a55ddac3ef4','HEAD','--','App','Tests','UITests'],text=True).splitlines()
+          paths=[p for p in paths if p.endswith('.swift')]
+          if paths:
+              subprocess.run(['swiftformat','--lint','--config','.integration.swiftformat']+paths,check=True)
+              subprocess.run(['swiftlint','lint','--strict','--config','.integration.swiftlint.yml']+paths,check=True)
+          PY
       - name: Select available simulator
         env:
           FAMILY: ${{ matrix.family }}

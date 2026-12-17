@@ -1,7 +1,7 @@
 name: Tayya study tools focused acceptance
 on:
   push:
-    branches: [feature/tayya-study-tools]
+    branches: [tayya-study-tools-recovery]
     paths: ['App/**', 'Tests/**', 'UITests/**', '.github/workflows/tayya-study-tools.yml']
 permissions:
   contents: read

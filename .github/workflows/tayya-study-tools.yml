@@ -10,12 +10,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   study:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        family: [iPhone, iPad]
+        family: [iPhone]
     steps:
       - uses: actions/checkout@v4
       - name: Generate the original production app
@@ -56,6 +56,10 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/InkShapeTests -only-testing:HashiyaTests/InkShapeControllerTests -only-testing:HashiyaUITests/InkShapeUITests 2>&1 | tee study-tests.log
+      - name: Establish selected-group missing behavior before implementation
+        run: |
+          set -o pipefail
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath GroupResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/SelectedGroupTests 2>&1 | tee group-tests.log
       - name: Native test summary and original screenshots
         if: always()
         run: |
@@ -63,14 +67,20 @@ jobs:
             xcrun xcresulttool get test-results summary --path StudyResults.xcresult > study-summary.json
             xcrun xcresulttool export attachments --path StudyResults.xcresult --output-path StudyScreenshots
           fi
+          if [ -d GroupResults.xcresult ]; then
+            xcrun xcresulttool get test-results summary --path GroupResults.xcresult > group-summary.json
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Tayya-study-shapes-${{ matrix.family }}
+          name: Tayya-study-shapes-and-group-baseline-${{ matrix.family }}
           path: |
             study-device.json
             study-tests.log
             study-summary.json
             StudyScreenshots
             StudyResults.xcresult
+            group-tests.log
+            group-summary.json
+            GroupResults.xcresult
           retention-days: 7

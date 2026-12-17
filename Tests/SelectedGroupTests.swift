@@ -20,18 +20,73 @@ private struct SelectedGroupSplitHost: View {
 }
 
 final class SelectedGroupTests: XCTestCase {
+    // A freshly constructed PKDrawing has its own serialized envelope. Compare
+    // every public stroke field when rebuilding a subset or decoding a file.
+    private func maskElements(_ path: UIBezierPath?) -> [CGFloat]? {
+        guard let path else { return nil }
+        var values: [CGFloat] = [path.usesEvenOddFillRule ? 1 : 0]
+        path.cgPath.applyWithBlock { pointer in
+            let item = pointer.pointee
+            values.append(CGFloat(item.type.rawValue))
+            let count: Int
+            switch item.type {
+            case .moveToPoint, .addLineToPoint: count = 1
+            case .addQuadCurveToPoint: count = 2
+            case .addCurveToPoint: count = 3
+            case .closeSubpath: count = 0
+            @unknown default: XCTFail("Unsupported mask element"); return
+            }
+            for index in 0..<count { values += [item.points[index].x, item.points[index].y] }
+        }
+        return values
+    }
+    private func assertSameInk(_ actual: [PKStroke], _ expected: [PKStroke], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(actual.count, expected.count, file: file, line: line)
+        for (a, b) in zip(actual, expected) {
+            XCTAssertEqual(a.ink.inkType, b.ink.inkType, file: file, line: line)
+            XCTAssertEqual(a.ink.color, b.ink.color, file: file, line: line)
+            XCTAssertEqual(a.randomSeed, b.randomSeed, file: file, line: line)
+            XCTAssertEqual(a.transform, b.transform, file: file, line: line)
+            XCTAssertEqual(maskElements(a.mask), maskElements(b.mask), file: file, line: line)
+            XCTAssertEqual(a.path.creationDate, b.path.creationDate, file: file, line: line)
+            XCTAssertEqual(a.path.count, b.path.count, file: file, line: line)
+            for index in 0..<min(a.path.count, b.path.count) {
+                let x = a.path[index], y = b.path[index]
+                XCTAssertEqual(x.location, y.location, file: file, line: line)
+                XCTAssertEqual(x.size, y.size, file: file, line: line)
+                XCTAssertEqual(x.timeOffset, y.timeOffset, file: file, line: line)
+                XCTAssertEqual(x.opacity, y.opacity, file: file, line: line)
+                XCTAssertEqual(x.force, y.force, file: file, line: line)
+                XCTAssertEqual(x.azimuth, y.azimuth, file: file, line: line)
+                XCTAssertEqual(x.altitude, y.altitude, file: file, line: line)
+            }
+        }
+    }
     private func drawing() throws -> PKDrawing {
-        let first = try XCTUnwrap(InkStrokeEditing.line(from: CGPoint(x: 20, y: 60), to: CGPoint(x: 180, y: 60), ink: PKInk(.pen, color: .red), width: 4, creationDate: Date(timeIntervalSince1970: 1)))
+        var first = try XCTUnwrap(InkStrokeEditing.line(from: CGPoint(x: 20, y: 60), to: CGPoint(x: 180, y: 60), ink: PKInk(.pen, color: .red), width: 4, creationDate: Date(timeIntervalSince1970: 1)))
         let middle = try XCTUnwrap(InkStrokeEditing.line(from: CGPoint(x: 20, y: 300), to: CGPoint(x: 180, y: 300), ink: PKInk(.marker, color: .yellow.withAlphaComponent(0.4)), width: 16, creationDate: Date(timeIntervalSince1970: 2)))
         let last = try XCTUnwrap(InkStrokeEditing.line(from: CGPoint(x: 220, y: 60), to: CGPoint(x: 380, y: 60), ink: PKInk(.pencil, color: .red), width: 4, creationDate: Date(timeIntervalSince1970: 3)))
+        let count = first.path.count
+        let samples = first.path.enumerated().map { index, point in
+            let fraction = CGFloat(index) / CGFloat(max(1, count - 1))
+            return PKStrokePoint(location: point.location, timeOffset: point.timeOffset, size: point.size,
+                                 opacity: 0.5 + fraction * 0.5, force: 0.25 + fraction * 0.6,
+                                 azimuth: point.azimuth, altitude: point.altitude)
+        }
+        first.path = PKStrokePath(controlPoints: samples, creationDate: first.path.creationDate)
         return PKDrawing(strokes: [first, middle, last])
+    }
+    func testNativeRoundTripRetainsAllPublicStrokeContent() throws {
+        let original = try drawing()
+        let decoded = try PKDrawing(data: original.dataRepresentation())
+        assertSameInk(decoded.strokes, original.strokes)
     }
     @MainActor func testGroupRotationUsesSharedCenterAndLeavesOtherInkUntouchedWithOneUndo() throws {
         let canvases: [PKCanvasView] = [LassoCanvas(frame: .zero), MarginCanvas(frame: .zero)]
         for canvas in canvases {
             canvas.drawing = try drawing()
             let original = canvas.drawing.dataRepresentation()
-            let untouched = PKDrawing(strokes: [canvas.drawing.strokes[1]]).dataRepresentation()
+            let untouched = canvas.drawing.strokes[1]
             let owner = PrecisionInkController(canvas: canvas)
             owner.configure(mode: .freehand, selection: true, ruler: false, brush: .pen, color: .red, width: 4, enabled: true)
             let history = try XCTUnwrap(canvas.undoManager)
@@ -41,7 +96,7 @@ final class SelectedGroupTests: XCTestCase {
             let moved = canvas.drawing.strokes[0].path[0].location.applying(canvas.drawing.strokes[0].transform)
             XCTAssertEqual(moved.x, 26.13335, accuracy: 1)
             XCTAssertEqual(moved.y, 13.41257, accuracy: 1)
-            XCTAssertEqual(PKDrawing(strokes: [canvas.drawing.strokes[1]]).dataRepresentation(), untouched)
+            assertSameInk([canvas.drawing.strokes[1]], [untouched])
             XCTAssertEqual(owner.selectedIndices, [0, 2])
             let rotated = canvas.drawing.dataRepresentation()
             history.undo(); XCTAssertEqual(canvas.drawing.dataRepresentation(), original)
@@ -65,7 +120,7 @@ final class SelectedGroupTests: XCTestCase {
         let pastedBounds = PKDrawing(strokes: Array(canvas.drawing.strokes.suffix(2))).bounds
         XCTAssertEqual(pastedBounds.minX - selectedBounds.minX, 16, accuracy: 0.1)
         XCTAssertEqual(pastedBounds.minY - selectedBounds.minY, 16, accuracy: 0.1)
-        XCTAssertEqual(PKDrawing(strokes: Array(canvas.drawing.strokes.prefix(3))).dataRepresentation(), original)
+        assertSameInk(Array(canvas.drawing.strokes.prefix(3)), try PKDrawing(data: original).strokes)
         history.undo(); XCTAssertEqual(canvas.drawing.dataRepresentation(), original)
         history.redo(); XCTAssertEqual(canvas.drawing.strokes.count, 5)
         history.removeAllActions()
@@ -74,7 +129,7 @@ final class SelectedGroupTests: XCTestCase {
         let canvas = MarginCanvas(frame: .zero)
         canvas.drawing = try drawing()
         let original = canvas.drawing
-        let untouched = PKDrawing(strokes: [original.strokes[1]]).dataRepresentation()
+        let untouched = original.strokes[1]
         let owner = canvas.precisionInk
         owner.select([0, 2])
         XCTAssertTrue(owner.perform("color-blue"))
@@ -84,9 +139,13 @@ final class SelectedGroupTests: XCTestCase {
             XCTAssertEqual(changed.ink.inkType, original.strokes[index].ink.inkType)
             XCTAssertEqual(changed.ink.color.cgColor.alpha, original.strokes[index].ink.color.cgColor.alpha)
             XCTAssertEqual(changed.path[0].size.width, 6, accuracy: 0.01)
-            XCTAssertEqual(changed.path[0].force, original.strokes[index].path[0].force)
+            for sample in 0..<changed.path.count {
+                XCTAssertEqual(changed.path[sample].force, original.strokes[index].path[sample].force)
+                XCTAssertEqual(changed.path[sample].opacity, original.strokes[index].path[sample].opacity)
+                XCTAssertEqual(changed.path[sample].timeOffset, original.strokes[index].path[sample].timeOffset)
+            }
         }
-        XCTAssertEqual(PKDrawing(strokes: [canvas.drawing.strokes[1]]).dataRepresentation(), untouched)
+        assertSameInk([canvas.drawing.strokes[1]], [untouched])
     }
     @MainActor func testGroupRotationKeepsMaskedTransformedInkAndPressureAndUndoRestoresExactly() throws {
         let canvas = MarginCanvas(frame: .zero)
@@ -148,7 +207,7 @@ final class SelectedGroupTests: XCTestCase {
         coordinator.applyInkAction("redo"); coordinator.applyInkAction("redo")
         let final = canvas.drawing.dataRepresentation()
         XCTAssertEqual(try Data(contentsOf: file), final)
-        XCTAssertEqual(try PDFWorkspace(note: note, root: root).loadDrawing(on: 0).dataRepresentation(), final)
+        assertSameInk(try PDFWorkspace(note: note, root: root).loadDrawing(on: 0).strokes, canvas.drawing.strokes)
         workspace.export()
         let exported = try XCTUnwrap(workspace.exported)
         defer { try? FileManager.default.removeItem(at: exported) }

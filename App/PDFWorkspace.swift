@@ -1477,7 +1477,7 @@ struct NativePDF: UIViewRepresentable {
                 copiedInk = PKDrawing(strokes: indices.map { canvas.drawing.strokes[$0] }); return
             }
             if action == "paste", let copiedInk {
-                canvas.precisionInk.replaceDrawing(PKDrawing(strokes: canvas.drawing.strokes + copiedInk.strokes), reason: .newStroke, actionName: TayyaLocalized("لصق"))
+                canvas.precisionInk.pasteDrawing(copiedInk)
                 return
             }
             canvas.precisionInk.perform(action)

@@ -174,9 +174,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
             return editSelection(.recolor(UIColor(red: values[0], green: values[1], blue: values[2], alpha: values[3])))
         }
         if action.hasPrefix("color-"), let color = colors[String(action.dropFirst(6))] { return editSelection(.recolor(color)) }
-        if action == "paste", let copiedInk {
-            return replaceDrawing(PKDrawing(strokes: canvas.drawing.strokes + copiedInk.strokes), reason: .newStroke, actionName: TayyaLocalized("لصق"))
-        }
+        if action == "paste", let copiedInk { return pasteDrawing(copiedInk) }
         guard !selectedIndices.isEmpty, selectionBytes == canvas.drawing.dataRepresentation() else { clearSelection(); return false }
         let selected = selectedIndices
         if action == "copy" { copiedInk = PKDrawing(strokes: selected.map { canvas.drawing.strokes[$0] }); return true }
@@ -203,6 +201,12 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         case "right": transform = CGAffineTransform(translationX: 10, y: 0)
         case "up": transform = CGAffineTransform(translationX: 0, y: -10)
         case "down": transform = CGAffineTransform(translationX: 0, y: 10)
+        case "rotate-left", "rotate-right":
+            guard !bounds.isNull, [bounds.midX, bounds.midY].allSatisfy({ $0.isFinite }) else { return false }
+            let angle: CGFloat = action == "rotate-right" ? .pi / 12 : -.pi / 12
+            transform = CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY)
+                .concatenating(CGAffineTransform(rotationAngle: angle))
+                .concatenating(CGAffineTransform(translationX: bounds.midX, y: bounds.midY))
         case "grow", "shrink":
             let factor: CGFloat = action == "grow" ? 1.1 : 0.9
             transform = CGAffineTransform(translationX: -bounds.midX, y: -bounds.midY).concatenating(CGAffineTransform(scaleX: factor, y: factor)).concatenating(CGAffineTransform(translationX: bounds.midX, y: bounds.midY))
@@ -210,6 +214,17 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         }
         let changed = replaceDrawing(InkSelection.transform(canvas.drawing, indices: selected, by: transform), reason: .edit, actionName: TayyaLocalized("تعديل الخط"))
         if changed { select(selected) }; return changed
+    }
+
+    @discardableResult func pasteDrawing(_ drawing: PKDrawing) -> Bool {
+        guard let canvas, !drawing.strokes.isEmpty else { return false }
+        let first = canvas.drawing.strokes.count
+        let offset = CGAffineTransform(translationX: TayyaMetrics.spacing, y: TayyaMetrics.spacing)
+        let pasted = drawing.transformed(using: offset)
+        let changed = replaceDrawing(PKDrawing(strokes: canvas.drawing.strokes + pasted.strokes),
+                                     reason: .newStroke, actionName: TayyaLocalized("لصق"))
+        if changed { select(Array(first..<(first + pasted.strokes.count))) }
+        return changed
     }
 
     func configure(mode: InkGeometryMode, selection: Bool, ruler: Bool, brush: InkBrush, color: UIColor, width: CGFloat, enabled: Bool, writable: Bool = true, assistShapes: Bool = false) {

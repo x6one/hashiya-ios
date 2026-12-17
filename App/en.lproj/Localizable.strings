@@ -308,3 +308,5 @@
 "الإبقاء على الرسم" = "Keep drawing";
 "ارسم شكلًا وثبّت القلم، ثم اضغط اعتماد الشكل. رسمك يبقى حتى تؤكّد." = "Draw a shape and hold still, then confirm. Your drawing stays unchanged until confirmation.";
 "مفعّل" = "On";
+"تدوير يمينًا ١٥°" = "Rotate right 15°";
+"تدوير يسارًا ١٥°" = "Rotate left 15°";

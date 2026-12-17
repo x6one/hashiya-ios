@@ -83,6 +83,10 @@ struct SelectedInkTools: View {
                         Button(TayyaLocalized(title), systemImage: symbol) { action(name) }
                             .disabled(count == 0).accessibilityIdentifier("selectionAction-" + name)
                     }
+                    Button(TayyaLocalized("تدوير يمينًا ١٥°"), systemImage: "rotate.right") { action("rotate-right") }
+                        .disabled(count == 0).accessibilityIdentifier("selectionAction-rotate-right")
+                    Button(TayyaLocalized("تدوير يسارًا ١٥°"), systemImage: "rotate.left") { action("rotate-left") }
+                        .disabled(count == 0).accessibilityIdentifier("selectionAction-rotate-left")
                     Button(TayyaLocalized("إطالة الخط"), systemImage: "arrow.left.and.right") { action("lengthen") }.disabled(count != 1 || !allowsGeometry)
                     Button(TayyaLocalized("تقصير الخط"), systemImage: "arrow.right.and.line.vertical.and.arrow.left") { action("shorten") }.disabled(count != 1 || !allowsGeometry)
                 }

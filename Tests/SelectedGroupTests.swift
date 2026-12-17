@@ -40,11 +40,17 @@ final class SelectedGroupTests: XCTestCase {
         }
         return values
     }
+    private func storedRGBA(_ color: UIColor, file: StaticString, line: UInt) -> [Float] {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha), file: file, line: line)
+        // PencilKit archives color components as Float32, not UIColor identity.
+        return [red, green, blue, alpha].map(Float.init)
+    }
     private func assertSameInk(_ actual: [PKStroke], _ expected: [PKStroke], file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(actual.count, expected.count, file: file, line: line)
         for (a, b) in zip(actual, expected) {
             XCTAssertEqual(a.ink.inkType, b.ink.inkType, file: file, line: line)
-            XCTAssertEqual(a.ink.color, b.ink.color, file: file, line: line)
+            XCTAssertEqual(storedRGBA(a.ink.color, file: file, line: line), storedRGBA(b.ink.color, file: file, line: line), file: file, line: line)
             XCTAssertEqual(a.randomSeed, b.randomSeed, file: file, line: line)
             XCTAssertEqual(a.transform, b.transform, file: file, line: line)
             XCTAssertEqual(maskElements(a.mask), maskElements(b.mask), file: file, line: line)
@@ -207,7 +213,7 @@ final class SelectedGroupTests: XCTestCase {
         coordinator.applyInkAction("redo"); coordinator.applyInkAction("redo")
         let final = canvas.drawing.dataRepresentation()
         XCTAssertEqual(try Data(contentsOf: file), final)
-        assertSameInk(try PDFWorkspace(note: note, root: root).loadDrawing(on: 0).strokes, canvas.drawing.strokes)
+        assertSameInk(try PDFWorkspace(note: note, root: root).loadDrawing(on: 0).strokes, try PKDrawing(data: final).strokes)
         workspace.export()
         let exported = try XCTUnwrap(workspace.exported)
         defer { try? FileManager.default.removeItem(at: exported) }

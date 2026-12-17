@@ -78,18 +78,18 @@ struct SelectedInkTools: View {
             TayyaIconButton(title: "تراجع", symbol: "arrow.uturn.backward") { action("undo") }.accessibilityIdentifier("selectionUndo")
             TayyaIconButton(title: "إعادة", symbol: "arrow.uturn.forward") { action("redo") }.accessibilityIdentifier("selectionRedo")
             Menu {
-                Section(TayyaLocalized("موضع الخط وحجمه")) {
+                Menu(TayyaLocalized("موضع الخط وحجمه"), systemImage: "arrow.up.left.and.arrow.down.right") {
                     ForEach([("يسار", "left", "arrow.left"), ("يمين", "right", "arrow.right"), ("أعلى", "up", "arrow.up"), ("أسفل", "down", "arrow.down"), ("تكبير", "grow", "arrow.up.left.and.arrow.down.right"), ("تصغير", "shrink", "arrow.down.right.and.arrow.up.left")], id: \.1) { title, name, symbol in
                         Button(TayyaLocalized(title), systemImage: symbol) { action(name) }
                             .disabled(count == 0).accessibilityIdentifier("selectionAction-" + name)
                     }
-                    Button(TayyaLocalized("تدوير يمينًا ١٥°"), systemImage: "rotate.right") { action("rotate-right") }
-                        .disabled(count == 0).accessibilityIdentifier("selectionAction-rotate-right")
-                    Button(TayyaLocalized("تدوير يسارًا ١٥°"), systemImage: "rotate.left") { action("rotate-left") }
-                        .disabled(count == 0).accessibilityIdentifier("selectionAction-rotate-left")
                     Button(TayyaLocalized("إطالة الخط"), systemImage: "arrow.left.and.right") { action("lengthen") }.disabled(count != 1 || !allowsGeometry)
                     Button(TayyaLocalized("تقصير الخط"), systemImage: "arrow.right.and.line.vertical.and.arrow.left") { action("shorten") }.disabled(count != 1 || !allowsGeometry)
-                }
+                }.disabled(count == 0).accessibilityIdentifier("selectedInkGeometryActions")
+                Button(TayyaLocalized("تدوير يمينًا ١٥°"), systemImage: "rotate.right") { action("rotate-right") }
+                    .disabled(count == 0).accessibilityIdentifier("selectionAction-rotate-right")
+                Button(TayyaLocalized("تدوير يسارًا ١٥°"), systemImage: "rotate.left") { action("rotate-left") }
+                    .disabled(count == 0).accessibilityIdentifier("selectionAction-rotate-left")
                 Button(TayyaLocalized("نسخ"), systemImage: "doc.on.doc") { action("copy") }
                     .disabled(count == 0).accessibilityIdentifier("selectionAction-copy")
                 Button(TayyaLocalized("لصق"), systemImage: "doc.on.clipboard") { action("paste") }.accessibilityIdentifier("selectionAction-paste")

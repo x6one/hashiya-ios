@@ -28,7 +28,7 @@ final class InkShapeUITests: XCTestCase {
         if !app.buttons["inkGeometry-freehand"].exists { reveal("inkGeometry", in: app).tap() }
         let enabled = app.descendants(matching: .any).matching(identifier: "shapeAssistToggle").firstMatch
         XCTAssertTrue(enabled.waitForExistence(timeout: 5))
-        XCTAssertEqual(enabled.value as? String, "مفعّل")
+        XCTAssertTrue(enabled.isSelected, "The native menu toggle must expose its checked state after enabling shape assist")
         tapCompletedNativeMenuItem(app.buttons["inkGeometry-freehand"])
         let canvas = app.otherElements["pdfCanvas"]
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.66)).press(forDuration: 0.1,

@@ -71,6 +71,9 @@ enum InkShapeRecognition {
         let ellipse = bounds(points, angle: atan2(2 * xy, xx - yy) / 2)
         let hull = convexHull(points)
         let area = polygonArea(hull)
+        // Symmetric squares have no stable PCA axis. Fit their four real
+        // edges first; an arbitrary PCA axis must not turn them into circles.
+        if let rectangle = rectangularShape(points, hull: hull, area: area) { return rectangle }
         if ellipse.width >= 36, ellipse.height >= 36 {
             let local = points.map { $0.applying(CGAffineTransform(rotationAngle: -ellipse.angle)) }
             let cx = (ellipse.minimum.x + ellipse.maximum.x) / 2
@@ -87,6 +90,11 @@ enum InkShapeRecognition {
                                           height: circular ? diameter : ellipse.height, angle: ellipse.angle)
             }
         }
+        return nil
+    }
+
+    private static func rectangularShape(_ points: [CGPoint], hull: [CGPoint], area: CGFloat) -> InkRecognizedShape? {
+        let count = CGFloat(points.count)
         guard hull.count >= 4 else { return nil }
         var rectangle = bounds(points, angle: 0)
         for (start, end) in zip(hull, hull.dropFirst() + [hull[0]]) {

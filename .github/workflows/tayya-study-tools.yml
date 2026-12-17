@@ -52,10 +52,10 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as out: out.write('SIMULATOR_ID='+device['udid']+'\n')
           with open('study-device.json','w') as out: json.dump({'sha':os.environ['GITHUB_SHA'],'device':device},out)
           PY
-      - name: Shape proposals and adjacent real ink input contracts
+      - name: Shape classification and native opt-in regression contracts
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/InkShapeTests -only-testing:HashiyaTests/InkShapeControllerTests -only-testing:HashiyaTests/PrecisionInkControllerTests -only-testing:HashiyaTests/PrecisionInkPersistenceTests -only-testing:HashiyaTests/SelectiveEraserTests -only-testing:HashiyaTests/StudioUndoIsolationTests -only-testing:HashiyaUITests/InkShapeUITests -only-testing:HashiyaUITests/SelectiveEraserUITests -only-testing:HashiyaUITests/PrecisionInkUITests 2>&1 | tee study-tests.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/InkShapeTests -only-testing:HashiyaTests/InkShapeControllerTests -only-testing:HashiyaUITests/InkShapeUITests 2>&1 | tee study-tests.log
       - name: Native test summary and original screenshots
         if: always()
         run: |

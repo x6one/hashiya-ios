@@ -1304,6 +1304,8 @@ struct NativePDF: UIViewRepresentable {
         let workspace: PDFWorkspace
         var canvases: [Int: LassoCanvas] = [:]
         var copiedInk: PKDrawing?
+        private let textHighlighter = PDFTextHighlighter()
+        private var pendingTextHighlights: [Int: TextHighlightPageCache] = [:]
         var lastStrokeCounts: [Int: Int] = [:]
         private var activeInk = Set<ObjectIdentifier>()
         private var pendingInk = Set<ObjectIdentifier>()
@@ -1445,9 +1447,60 @@ struct NativePDF: UIViewRepresentable {
             canvas.precisionInk.didFinishErasing = { [weak workspace] in
                 workspace?.finishErasing(temporary: InkEraserPreferences.temporary)
             }
+            canvas.precisionInk.followingText = { [weak self, weak canvas, weak page] stroke in
+                guard let self, let canvas, let page, let view = self.workspace.view,
+                      self.workspace.document.index(for: page) == canvas.tag,
+                      canvas.tag == self.workspace.page - 1 else { return nil }
+                self.pendingTextHighlights.removeValue(forKey: canvas.tag)
+                guard let proposal = self.textHighlighter.proposal(for: stroke, on: page, in: view, canvas: canvas) else { return nil }
+                if proposal.strokes.isEmpty { return [] }
+                do {
+                    let identity = try AudioPageIdentityStore(folder: self.workspace.audioFolder)
+                        .pageID(number: canvas.tag + 1, pageCount: self.workspace.document.pageCount)
+                    let store = TextHighlightCache(folder: self.workspace.audioFolder)
+                    let records = try store.read()
+                    let source = try PDFTextHighlighter.sourceDigest(page)
+                    let file = self.workspace.storage.appendingPathComponent("\(canvas.tag).drawing")
+                    var previous: [TextHighlightLink] = []
+                    if FileManager.default.fileExists(atPath: file.path) {
+                        let bytes = try Data(contentsOf: file)
+                        if self.lastSavedInk[canvas.tag] == canvas.drawing.dataRepresentation(), self.workspace.saveState == .saved,
+                           let record = records.first(where: { $0.pageID == identity && $0.drawingDigest == PDFTextHighlighter.digest(bytes) && $0.sourceDigest == source }) {
+                            let limit = max(page.numberOfCharacters, ((page.string ?? "") as NSString).length)
+                            guard record.links.allSatisfy({ $0.strokeIndex < canvas.drawing.strokes.count &&
+                                $0.sourceRange.location <= limit && $0.sourceRange.length <= limit - $0.sourceRange.location }) else { throw TextHighlightCache.Failure.invalidIndex }
+                            previous = record.links
+                        }
+                    } else if records.contains(where: { $0.pageID == identity && !$0.links.isEmpty }) {
+                        throw TextHighlightCache.Failure.invalidIndex
+                    }
+                    let group = UUID(), first = canvas.drawing.strokes.count
+                    for (offset, segment) in proposal.segments.enumerated() {
+                        guard let start = segment.wordRanges.map(\.location).min(),
+                              let end = segment.wordRanges.map({ $0.location + $0.length }).max() else { throw TextHighlightCache.Failure.invalidIndex }
+                        previous.append(TextHighlightLink(groupID: group, strokeIndex: first + offset, snippet: segment.snippet,
+                            sourceRange: TextHighlightSourceRange(NSRange(location: start, length: end - start)),
+                            sourceBox: TextHighlightSourceBox(segment.bounds)))
+                    }
+                    self.pendingTextHighlights[canvas.tag] = TextHighlightPageCache(pageID: identity, drawingDigest: "", sourceDigest: source, links: previous)
+                    return proposal.strokes
+                } catch {
+                    self.workspace.error = TayyaLocalized("تعذّر ربط التظليل بالنص؛ سيبقى مسارك الحر محفوظًا.")
+                    return nil
+                }
+            }
             canvas.precisionInk.didCommit = { [weak self, weak canvas] _, reason in
                 guard let self, let canvas else { return }
                 self.persistInk(canvas, allowsWritingMarker: reason == .newStroke)
+                if var pending = self.pendingTextHighlights.removeValue(forKey: canvas.tag), self.workspace.saveState == .saved {
+                    do {
+                        let data = try Data(contentsOf: self.workspace.storage.appendingPathComponent("\(canvas.tag).drawing"))
+                        pending.drawingDigest = PDFTextHighlighter.digest(data)
+                        try TextHighlightCache(folder: self.workspace.audioFolder).save(pending)
+                    } catch {
+                        self.workspace.error = TayyaLocalized("حُفظ التظليل، وتعذّر حفظ مرجعه النصي.")
+                    }
+                }
             }
             canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso,
                 ruler: workspace.inkRuler, brush: workspace.brush, color: UIColor(workspace.inkColor), width: workspace.inkWidth,
@@ -1503,6 +1556,7 @@ struct NativePDF: UIViewRepresentable {
         }
         func resetInkTracking() {
             activeInk.removeAll(); pendingInk.removeAll(); lastSavedInk.removeAll()
+            pendingTextHighlights.removeAll(); textHighlighter.removeAll()
         }
         func flushPendingInk() {
             for canvas in canvases.values where activeInk.contains(ObjectIdentifier(canvas)) || pendingInk.contains(ObjectIdentifier(canvas)) {

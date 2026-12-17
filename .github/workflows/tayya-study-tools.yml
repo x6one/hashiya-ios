@@ -50,15 +50,15 @@ jobs:
               with open(os.environ['GITHUB_ENV'],'a') as out: out.write(family.upper()+'_SIMULATOR_ID='+selected[family]['udid']+'\n')
           with open('study-devices.json','w') as out: json.dump({'sha':os.environ['GITHUB_SHA'],'devices':selected},out)
           PYTHONSIM
-      - name: Selected-group menu and stored-precision contracts on iPhone
+      - name: Text-following highlights and native history/data contracts on iPhone
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/SelectedGroupTests -only-testing:HashiyaUITests/SelectedGroupUITests 2>&1 | tee study-iPhone.log
-      - name: Selected-group menu and stored-precision contracts on iPad
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/TextFollowingHighlightTests -only-testing:HashiyaTests/TextHighlightCacheTests -only-testing:HashiyaTests/PDFTextHighlightTests -only-testing:HashiyaTests/PrecisionInkControllerTests -only-testing:HashiyaTests/PrecisionInkPersistenceTests -only-testing:HashiyaTests/StudioUndoIsolationTests -only-testing:HashiyaTests/PageRemovalTests -only-testing:HashiyaTests/StudioDataCompatibilityTests -only-testing:HashiyaUITests/TextFollowingHighlightUITests 2>&1 | tee study-iPhone.log
+      - name: Text-following highlights and native history/data contracts on iPad
         if: ${{ !cancelled() && steps.devices.outcome == 'success' && steps.verify.outcome == 'success' }}
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPad.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/SelectedGroupTests -only-testing:HashiyaUITests/SelectedGroupUITests 2>&1 | tee study-iPad.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPad.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/TextFollowingHighlightTests -only-testing:HashiyaTests/TextHighlightCacheTests -only-testing:HashiyaTests/PDFTextHighlightTests -only-testing:HashiyaTests/PrecisionInkControllerTests -only-testing:HashiyaTests/PrecisionInkPersistenceTests -only-testing:HashiyaTests/StudioUndoIsolationTests -only-testing:HashiyaTests/PageRemovalTests -only-testing:HashiyaTests/StudioDataCompatibilityTests -only-testing:HashiyaUITests/TextFollowingHighlightUITests 2>&1 | tee study-iPad.log
       - name: Preserve separate native summaries and original screenshots
         if: always()
         run: |
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Tayya-study-selected-group-menu-both-devices
+          name: Tayya-study-text-highlights-both-devices
           path: |
             study-devices.json
             study-*.log

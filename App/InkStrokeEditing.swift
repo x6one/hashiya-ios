@@ -2,7 +2,7 @@ import UIKit
 import PencilKit
 
 enum InkGeometryMode: String, CaseIterable, Hashable {
-    case freehand, line, highlighter
+    case freehand, line, highlighter, textHighlighter
 }
 enum InkEditOperation {
     case straighten
@@ -90,6 +90,22 @@ enum InkStrokeEditing {
                 timeOffset: Double(fraction) * 0.2, size: CGSize(width: width, height: width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }
         return PKStroke(ink: ink, path: PKStrokePath(controlPoints: samples, creationDate: creationDate))
+    }
+
+    /// Raw fallback for the explicit following-text tool. Actual coalesced
+    /// contacts keep a curve when PDFKit cannot identify reliable words.
+    static func freehand(_ contacts: [InkContactSample], ink: PKInk, width: CGFloat, creationDate: Date) -> PKStroke? {
+        guard contacts.count >= 2, let first = contacts.first, width.isFinite, width > 0,
+              creationDate.timeIntervalSince1970.isFinite,
+              contacts.allSatisfy({ [$0.location.x, $0.location.y, $0.force, $0.azimuth, $0.altitude].allSatisfy { $0.isFinite }
+                  && $0.time.isFinite && $0.force >= 0 && $0.force <= 1 }),
+              zip(contacts, contacts.dropFirst()).allSatisfy({ $0.1.time >= $0.0.time }),
+              contacts.contains(where: { distance(first.location, $0.location) > 0.01 }) else { return nil }
+        let points = contacts.map {
+            PKStrokePoint(location: $0.location, timeOffset: $0.time - first.time, size: CGSize(width: width, height: width),
+                          opacity: 1, force: $0.force, azimuth: $0.azimuth, altitude: $0.altitude)
+        }
+        return PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: creationDate))
     }
 
     private static func remapping(_ path: PKStrokePath, _ transform: (PKStrokePoint) -> PKStrokePoint) -> PKStrokePath {

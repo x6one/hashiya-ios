@@ -260,6 +260,7 @@ struct InkToolbar: View {
     var allowsWidthFit = false
     var compact = false
     var shapeAvailable = false
+    var supportsTextFollowing = false
     let action: (String) -> Void
     var body: some View {
         InkToolbarScrollView {
@@ -290,20 +291,22 @@ struct InkToolbar: View {
                         .frame(width: 28, height: 28)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("لون الحبر").accessibilityValue(currentColorValue).accessibilityIdentifier("inkColor")
-                Menu {
-                    ForEach([1, 2, 3, 5, 8, 12], id: \.self) { value in
-                        Button("سماكة \(value)") {
-                            width = Double(value)
-                            NativeToolActionTrace.record("width=\(width); brush=\(brush.rawValue)")
-                        }.accessibilityIdentifier("inkWidthOption-\(value)")
+                if geometry.wrappedValue != .textHighlighter {
+                    Menu {
+                        ForEach([1, 2, 3, 5, 8, 12], id: \.self) { value in
+                            Button("سماكة \(value)") {
+                                width = Double(value)
+                                NativeToolActionTrace.record("width=\(width); brush=\(brush.rawValue)")
+                            }.accessibilityIdentifier("inkWidthOption-\(value)")
+                        }
                     }
+                    label: {
+                        Group {
+                            if compact && typeSize >= .accessibility3 { Image(systemName: "slider.horizontal.3").font(.system(size: TayyaMetrics.icon)) }
+                            else { Text("\(Int(width))").monospacedDigit().padding(6).background(.quaternary, in: Circle()) }
+                        }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("سماكة القلم").accessibilityValue("\(Int(width))").accessibilityIdentifier("inkWidth")
                 }
-                label: {
-                    Group {
-                        if compact && typeSize >= .accessibility3 { Image(systemName: "slider.horizontal.3").font(.system(size: TayyaMetrics.icon)) }
-                        else { Text("\(Int(width))").monospacedDigit().padding(6).background(.quaternary, in: Circle()) }
-                    }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                }.accessibilityLabel("سماكة القلم").accessibilityValue("\(Int(width))").accessibilityIdentifier("inkWidth")
                 Button {
                     #if DEBUG
                     NotesDockInputTrace.inkAction("undo", destination: 0)
@@ -324,7 +327,7 @@ struct InkToolbar: View {
                     Button { action("dismiss-shape") } label: { inkTarget("الإبقاء على الرسم", symbol: "xmark.circle") }
                         .accessibilityIdentifier("dismissInkShape")
                 }
-                InkGeometryControls(mode: geometry, ruler: ruler, brush: $brush)
+                InkGeometryControls(mode: geometry, ruler: ruler, brush: $brush, supportsTextFollowing: supportsTextFollowing)
                 Button { action("fit") } label: { inkTarget("إظهار الورقة كاملة", symbol: "arrow.up.left.and.arrow.down.right") }
                     .accessibilityIdentifier("fitMargin")
                 if allowsWidthFit {

@@ -310,3 +310,6 @@
 "مفعّل" = "On";
 "تدوير يمينًا ١٥°" = "Rotate right 15°";
 "تدوير يسارًا ١٥°" = "Rotate left 15°";
+"تظليل يتبع النص" = "Follow text";
+"تعذّر ربط التظليل بالنص؛ سيبقى مسارك الحر محفوظًا." = "The highlight could not be linked to text. Your freehand path will be kept.";
+"حُفظ التظليل، وتعذّر حفظ مرجعه النصي." = "The highlight was saved, but its text reference could not be saved.";

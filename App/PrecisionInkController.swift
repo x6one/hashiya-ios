@@ -8,6 +8,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
     weak var canvas: PKCanvasView?
     var didCommit: ((PKDrawing, InkCommitReason) -> Void)?
     var didFinishErasing: (() -> Void)?
+    var followingText: ((PKStroke) -> [PKStroke]?)?
     var shapeSuggestionChanged: ((Bool) -> Void)?
     var selectionDidChange: ((Int) -> Void)?
     private(set) var selectedIndices: [Int] = []
@@ -20,6 +21,8 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
     private var lineStart: CGPoint?
     private var lineBase: PKDrawing?
     private var lineStyle: (PKInk, CGFloat)?
+    private var lineContacts: [InkContactSample] = []
+    private var lineDate = Date()
     private let preview = CAShapeLayer()
     private let selectionOutline = CAShapeLayer()
     let lineGesture = InkPanGestureRecognizer()
@@ -254,6 +257,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         }
         let selectiveErase = value.enabled && value.writable && !value.selection && value.brush.selectiveTarget != nil
         let native = value.enabled && value.writable && !value.selection && !direct && !selectiveErase
+        lineGesture.capturesContacts = direct && value.mode == .textHighlighter
         lineGesture.isEnabled = direct
         eraseGesture.isEnabled = selectiveErase
         shapeGesture.isEnabled = value.assistShapes && native && value.mode == .freehand && !value.brush.isEraser && !value.ruler
@@ -308,7 +312,7 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
         let hadInteraction = lineStart != nil || endpointIndex != nil || eraseBase != nil
         guard hadInteraction || !polygon.isEmpty else { return }
         eraseBase = nil; erasePoints = []
-        lineStart = nil; lineBase = nil; lineStyle = nil; preview.path = nil
+        lineStart = nil; lineBase = nil; lineStyle = nil; lineContacts = []; preview.path = nil
         if !polygon.isEmpty { selectionOutline.path = nil }
         endpointIndex = nil; endpointBase = nil; endpointLocations = nil; polygon = []
         updateHistoryAvailability()
@@ -418,27 +422,48 @@ enum InkCommitReason: Equatable { case newStroke, edit, history }
 
     func beginLine(at point: CGPoint) {
         guard let canvas, let value = configuration, value.enabled, value.writable, !value.selection,
-              value.mode != .freehand, !value.brush.isEraser, !nativeActive else { return }
+              value.mode != .freehand, !value.brush.isEraser, !nativeActive,
+              point.x.isFinite, point.y.isFinite else { return }
         clearSelection()
         lineStart = Self.drawingPoint(point, in: canvas); lineBase = canvas.drawing
+        lineDate = lineGesture.contactDate ?? Date()
+        lineContacts = [InkContactSample(location: Self.drawingPoint(point, in: canvas), time: ProcessInfo.processInfo.systemUptime,
+                                         force: 1, azimuth: 0, altitude: .pi / 2)]
         updateHistoryAvailability()
-        let marker = value.mode == .highlighter || value.brush == .marker
+        let marker = value.mode == .highlighter || value.mode == .textHighlighter || value.brush == .marker
         lineStyle = (PKInk(marker ? .marker : value.brush == .pencil ? .pencil : .pen,
                            color: marker ? value.color.withAlphaComponent(0.4) : value.color), marker ? value.width * 4 : value.width)
         (canvas as? MarginCanvas)?.usingTool = true
     }
     func updateLine(to point: CGPoint) {
-        guard let canvas, let start = lineStart, let style = lineStyle else { return }
+        guard let canvas, let start = lineStart, let style = lineStyle, point.x.isFinite, point.y.isFinite else { return }
         let end = Self.drawingPoint(point, in: canvas), scale = canvas.zoomScale
         let path = UIBezierPath(); path.move(to: CGPoint(x: start.x * scale, y: start.y * scale))
-        path.addLine(to: CGPoint(x: end.x * scale, y: end.y * scale))
+        if configuration?.mode == .textHighlighter {
+            lineContacts.append(InkContactSample(location: end, time: ProcessInfo.processInfo.systemUptime, force: 1, azimuth: 0, altitude: .pi / 2))
+            for sample in lineContacts.dropFirst() { path.addLine(to: CGPoint(x: sample.location.x * scale, y: sample.location.y * scale)) }
+        } else { path.addLine(to: CGPoint(x: end.x * scale, y: end.y * scale)) }
         preview.strokeColor = style.0.color.cgColor; preview.lineWidth = style.1 * scale; preview.path = path.cgPath
     }
     @discardableResult func finishLine(at point: CGPoint) -> Bool {
         guard let canvas, let start = lineStart, let original = lineBase, let style = lineStyle else { return false }
         defer { cancelInteraction(); applyPendingConfiguration() }
-        guard original.dataRepresentation() == canvas.drawing.dataRepresentation(),
-              let stroke = InkStrokeEditing.line(from: start, to: Self.drawingPoint(point, in: canvas), ink: style.0, width: style.1, creationDate: Date()) else { return false }
+        guard original.dataRepresentation() == canvas.drawing.dataRepresentation(), point.x.isFinite, point.y.isFinite else { return false }
+        if configuration?.mode == .textHighlighter {
+            updateLine(to: point)
+            let contacts: [InkContactSample]
+            if lineGesture.contacts.count >= 2 {
+                contacts = lineGesture.contacts.map { sample in
+                    var value = sample; value.location = Self.drawingPoint(sample.location, in: canvas); return value
+                }
+            } else { contacts = lineContacts }
+            guard let raw = InkStrokeEditing.freehand(contacts, ink: style.0, width: style.1, creationDate: lineDate) else { return false }
+            let strokes = followingText?(raw) ?? [raw]
+            guard !strokes.isEmpty else { return false }
+            return replaceDrawing(PKDrawing(strokes: original.strokes + strokes), reason: .newStroke, actionName: TayyaLocalized("تظليل يتبع النص"))
+        }
+        guard let stroke = InkStrokeEditing.line(from: start, to: Self.drawingPoint(point, in: canvas), ink: style.0,
+                                                 width: style.1, creationDate: Date()) else { return false }
         return replaceDrawing(PKDrawing(strokes: original.strokes + [stroke]), reason: .newStroke, actionName: TayyaLocalized("خط مستقيم"))
     }
     static func drawingPoint(_ point: CGPoint, in canvas: PKCanvasView) -> CGPoint {

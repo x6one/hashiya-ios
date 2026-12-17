@@ -5,9 +5,10 @@ struct InkGeometryControls: View {
     @Binding var mode: InkGeometryMode
     @Binding var ruler: Bool
     @Binding var brush: InkBrush
+    var supportsTextFollowing = false
     var body: some View {
         Menu {
-            ForEach(InkGeometryMode.allCases, id: \.self) { item in
+            ForEach(InkGeometryMode.allCases.filter { supportsTextFollowing || $0 != .textHighlighter }, id: \.self) { item in
                 Button(TayyaLocalized(item.title), systemImage: item.symbol) {
                     if brush.isEraser { brush = .pen }
                     mode = item; ruler = false
@@ -42,10 +43,10 @@ struct InkGeometryControls: View {
 
 extension InkGeometryMode {
     var title: String {
-        switch self { case .freehand: return "رسم حر"; case .line: return "خط مستقيم"; case .highlighter: return "تظليل مستقيم" }
+        switch self { case .freehand: return "رسم حر"; case .line: return "خط مستقيم"; case .highlighter: return "تظليل مستقيم"; case .textHighlighter: return "تظليل يتبع النص" }
     }
     var symbol: String {
-        switch self { case .freehand: return "pencil.tip"; case .line: return "line.diagonal"; case .highlighter: return "highlighter" }
+        switch self { case .freehand: return "pencil.tip"; case .line: return "line.diagonal"; case .highlighter: return "highlighter"; case .textHighlighter: return "textformat" }
     }
 }
 

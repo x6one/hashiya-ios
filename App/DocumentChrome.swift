@@ -116,7 +116,7 @@ struct DocumentChrome: View {
                            geometry: $editor.inkGeometry, ruler: $editor.inkRuler, allowsWidthFit: true, compact: true, shapeAvailable: notesControl.hasShapeSuggestion, action: notesControl.action)
             } else {
                 InkToolbar(brush: $workspace.brush, color: $workspace.inkColor, width: $workspace.inkWidth,
-                           geometry: $workspace.inkGeometry, ruler: $workspace.inkRuler, compact: true, shapeAvailable: workspace.hasShapeSuggestion) { action in
+                           geometry: $workspace.inkGeometry, ruler: $workspace.inkRuler, compact: true, shapeAvailable: workspace.hasShapeSuggestion, supportsTextFollowing: true) { action in
                     if action == "fit" { workspace.fit() } else { workspace.inkAction?(action) }
                 }
             }

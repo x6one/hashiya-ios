@@ -32,6 +32,20 @@ final class StudyToolbarUITests: XCTestCase {
         option.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(option.waitForNonExistence(timeout: 5))
     }
+    private func setNativeSwitch(_ identifier: String, to enabled: Bool, in app: XCUIApplication) {
+        let control = app.switches[identifier]
+        XCTAssertTrue(control.exists); XCTAssertTrue(control.isEnabled); XCTAssertTrue(control.isHittable)
+        XCTAssertEqual(control.value as? String, enabled ? "0" : "1")
+        let frame = control.frame
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(frame)); XCTAssertGreaterThanOrEqual(frame.width, 44)
+        // This fixture uses the system's LTR native Form, including when the
+        // app's text is Arabic. Its AX Switch spans the label AND the pill.
+        // Recorded tap(372,580.5) hit blank label space; the actual iPad pill
+        // was at the trailing edge. Touch that real control, not the row center.
+        control.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -22, dy: 0)).tap()
+        XCTAssertEqual(control.value as? String, enabled ? "1" : "0", "The actual native preference must change before dismissing settings")
+    }
     private func expose(_ item: XCUIElement, in app: XCUIApplication, upwards: Bool = true) {
         for _ in 0..<4 {
             if item.exists && item.isHittable { return }
@@ -115,18 +129,19 @@ final class StudyToolbarUITests: XCTestCase {
         count(app.buttons["inkTool"], equals: baseline + 1)
         settings(app); selectPlacement("أعلى", in: app)
         let left = app.switches["studyLeftHanded"]
-        XCTAssertEqual(left.value as? String, "0"); left.tap()
+        XCTAssertEqual(left.value as? String, "0"); setNativeSwitch("studyLeftHanded", to: true, in: app)
         app.buttons["closeStudySettings"].tap()
         XCTAssertEqual(canvas.frame.size, original.size)
         XCTAssertEqual(app.textFields["pageNumber"].value as? String, page)
         XCTAssertLessThanOrEqual(app.buttons["inkTool"].frame.maxY, canvas.frame.minY)
+        XCTAssertLessThan(app.buttons["inkTool"].frame.midX, app.buttons["documentPages"].frame.midX)
         count(app.buttons["inkTool"], equals: baseline + 1)
         revealInk("inkUndo", in: app).tap(); count(app.buttons["inkTool"], equals: baseline)
         revealInk("inkRedo", in: app).tap(); count(app.buttons["inkTool"], equals: baseline + 1)
         settings(app); selectPlacement("أسفل", in: app)
-        app.switches["studyLeftHanded"].tap(); app.buttons["closeStudySettings"].tap()
+        setNativeSwitch("studyLeftHanded", to: false, in: app); app.buttons["closeStudySettings"].tap()
         XCTAssertEqual(canvas.frame, original)
-        settings(app); app.switches["studyHideWhileReading"].tap(); app.buttons["closeStudySettings"].tap()
+        settings(app); setNativeSwitch("studyHideWhileReading", to: true, in: app); app.buttons["closeStudySettings"].tap()
         app.buttons["inkTool"].tap()
         let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "focused"), object: app.buttons["focusToggle"])
         XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 10), .completed)
@@ -135,7 +150,7 @@ final class StudyToolbarUITests: XCTestCase {
         XCTAssertTrue(app.buttons["inkTool"].waitForExistence(timeout: 5), "The existing visible restore control must bring every core tool back")
         count(app.buttons["inkTool"], equals: baseline + 1)
         XCTAssertEqual(app.textFields["pageNumber"].value as? String, page)
-        settings(app); app.switches["studyHideWhileReading"].tap(); app.buttons["closeStudySettings"].tap()
+        settings(app); setNativeSwitch("studyHideWhileReading", to: false, in: app); app.buttons["closeStudySettings"].tap()
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "F06-Actual-Preserved-Editor-After-Toolbar-Move"; attachment.lifetime = .keepAlways; add(attachment)
     }

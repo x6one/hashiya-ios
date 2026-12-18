@@ -456,8 +456,10 @@ struct DocumentScreen: View {
                     .opacity(showsSidebar ? 1 : 0).allowsHitTesting(showsSidebar).accessibilityHidden(!showsSidebar)
             }
             retainedDocumentSurface.overlay {
-                StudyLaserPointer(enabled: laserEnabled)
-                    .allowsHitTesting(laserEnabled).accessibilityHidden(!laserEnabled)
+                // The drawing owner stays mounted; the transient pointer has
+                // no state to retain. Remove it rather than leaving a hidden
+                // identified UIKit node in the accessibility hierarchy.
+                if laserEnabled { StudyLaserPointer(enabled: true) }
             }
         }
     }

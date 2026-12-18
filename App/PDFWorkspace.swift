@@ -356,6 +356,9 @@ struct DocumentScreen: View {
     @FocusState private var pageFocused: Bool
     @ScaledMetric(relativeTo: .body) private var pageFieldWidth: CGFloat = 48
     @State private var manualFocus: Bool?
+    @ObservedObject private var studyToolbar = StudyToolbarSettings.shared
+    @State private var showStudySettings = false
+    @State private var laserEnabled = false
     @State private var editingTarget: TayyaEditingTarget = .document
     @StateObject private var notesCanvasControl = MarginCanvasControl()
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -420,15 +423,17 @@ struct DocumentScreen: View {
             .alert("تعذّر إكمال العملية", isPresented: Binding(get: { workspace.error != nil }, set: { if !$0 { workspace.error = nil } })) { Button("حسناً") { workspace.error = nil } } message: { Text(workspace.error ?? "") }
     }
     private var focused: Bool {
-        manualFocus ?? (verticalClass == .compact && typeSize >= .accessibility3)
+        manualFocus ?? ((verticalClass == .compact && typeSize >= .accessibility3)
+            || (studyToolbar.layout.hidesWhileReading && workspace.tool == .read && !splitNotes && !notesExpanded))
     }
     private var documentContent: some View {
         VStack(spacing: 0) {
             workspaceNavigation
                 .frame(height: focused ? 0 : nil).clipped()
                 .opacity(focused ? 0 : 1).allowsHitTesting(!focused).accessibilityHidden(focused)
-            documentSurface
-            DocumentChrome(workspace: workspace, margins: margins, editor: margins.editor,
+            StudyEditorLayout(placement: studyToolbar.layout.placement) {
+                documentSurface
+                DocumentChrome(workspace: workspace, margins: margins, editor: margins.editor,
                            notesControl: notesCanvasControl, target: $editingTarget,
                            notesVisible: splitNotes || notesExpanded, notesExpanded: notesExpanded,
                            chooseNotes: openNotes, openPages: { showDocumentPages = true },
@@ -436,7 +441,12 @@ struct DocumentScreen: View {
                 .padding(.leading, UIDevice.current.userInterfaceIdiom == .pad && showsSidebar ? TayyaMetrics.pageSidebar : 0)
                 .frame(height: focused ? 0 : nil).clipped()
                 .opacity(focused ? 0 : 1).allowsHitTesting(!focused).accessibilityHidden(focused)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.background(TayyaTheme.paper)
+            .onChange(of: studyToolbar.layout.hidesWhileReading) { _, _ in manualFocus = nil }
+            .onChange(of: workspace.tool) { _, value in
+                if studyToolbar.layout.hidesWhileReading && value == .read { manualFocus = nil }
+            }
     }
     private var documentSurface: some View {
         HStack(spacing: 0) {
@@ -445,7 +455,7 @@ struct DocumentScreen: View {
                     .frame(width: showsSidebar ? TayyaMetrics.pageSidebar : 0).clipped()
                     .opacity(showsSidebar ? 1 : 0).allowsHitTesting(showsSidebar).accessibilityHidden(!showsSidebar)
             }
-            retainedDocumentSurface
+            retainedDocumentSurface.overlay { StudyLaserPointer(enabled: laserEnabled) }
         }
     }
     private var showsSidebar: Bool {
@@ -623,6 +633,13 @@ struct DocumentScreen: View {
     }
     private var workspaceActions: some View {
         Menu {
+            Menu(TayyaLocalized("أدوات الدراسة"), systemImage: "slider.horizontal.3") {
+                Button(TayyaLocalized("إعدادات أدوات الدراسة"), systemImage: "slider.horizontal.3") { showStudySettings = true }
+                    .accessibilityIdentifier("studyToolbarSettings")
+                Button(TayyaLocalized(laserEnabled ? "إنهاء مؤشر الليزر" : "مؤشر ليزر مؤقت"), systemImage: "laser.burst") {
+                    laserEnabled.toggle()
+                }.accessibilityIdentifier("studyLaserToggle").accessibilityValue(laserEnabled ? "on" : "off")
+            }.accessibilityIdentifier("studyToolsMenu")
             Section("الملاحظات") {
                 Button("تقسيم المستند والملاحظات", systemImage: "rectangle.split.2x1", action: toggleNotesSplit)
                     .accessibilityIdentifier("splitDocumentNotes")
@@ -717,6 +734,7 @@ struct DocumentScreen: View {
     }
     private var documentSheets: some View {
         documentPresentation
+            .sheet(isPresented: $showStudySettings) { StudyToolbarSettingsScreen(settings: studyToolbar) }
             .sheet(isPresented: $showPaperPicker) { WritingPaperPicker(add: workspace.appendPaper) }
             .sheet(isPresented: $showDocumentPages, onDismiss: {
                 guard let pendingPageDeletion else { return }

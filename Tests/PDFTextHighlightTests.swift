@@ -178,7 +178,15 @@ final class PDFTextHighlightTests: XCTestCase {
             let output = try XCTUnwrap(PDFDocument(url: exported))
             XCTAssertEqual(output.pageCount, workspace.document.pageCount)
             let size = CGSize(width: 612, height: 792)
-            XCTAssertNotEqual(output.page(at: 0)?.thumbnail(of: size, for: .mediaBox).pngData(), page.thumbnail(of: size, for: .mediaBox).pngData())
+            let before = try XCTUnwrap(page.thumbnail(of: size, for: .mediaBox).pngData())
+            let after = try XCTUnwrap(output.page(at: 0)?.thumbnail(of: size, for: .mediaBox).pngData())
+            XCTAssertNotEqual(after, before)
+            for (name, data) in [("F05-Actual-Source-Before", before), ("F05-Actual-Native-Highlight-Export", after)] {
+                let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
+                attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
+            }
+            let pdfEvidence = XCTAttachment(data: try Data(contentsOf: exported), uniformTypeIdentifier: "com.adobe.pdf")
+            pdfEvidence.name = "F05-Actual-Highlighted-PDF"; pdfEvidence.lifetime = .keepAlways; add(pdfEvidence)
             XCTAssertEqual(try Data(contentsOf: workspace.fileURL), originalPDF)
             XCTAssertEqual(page.annotations.count, annotationCount, "The original PKDrawing renderer must be the only highlight export source")
             XCTAssertEqual(view.scaleFactor, scale); XCTAssertEqual(workspace.page, currentPage)

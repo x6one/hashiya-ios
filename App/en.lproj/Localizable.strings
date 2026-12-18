@@ -313,3 +313,28 @@
 "تظليل يتبع النص" = "Follow text";
 "تعذّر ربط التظليل بالنص؛ سيبقى مسارك الحر محفوظًا." = "The highlight could not be linked to text. Your freehand path will be kept.";
 "حُفظ التظليل، وتعذّر حفظ مرجعه النصي." = "The highlight was saved, but its text reference could not be saved.";
+
+/* Study tools: groups and toolbar preferences. */
+"إجراءات المجموعة" = "Group actions";
+"إخفاء الأدوات أثناء القراءة" = "Hide tools while reading";
+"إضافة مجموعة أقلام" = "Add pen group";
+"إعادة تسمية" = "Rename";
+"اختر اسمًا مختلفًا غير فارغ، حتى ٨٠ حرفًا. تبقى الإعدادات المحفوظة دون تغيير عند الخطأ." = "Choose a unique, non-empty name of up to 80 characters. Saved settings remain unchanged if an error occurs.";
+"اسم المادة" = "Subject name";
+"اسم مجموعة الأقلام" = "Pen group name";
+"الافتراضية" = "Default";
+"تبدأ المجموعة بنسخة من الأقلام الحالية. تبقى الأقلام الافتراضية القديمة محفوظة." = "Each group starts with a copy of the current pens. Your original default pens stay saved.";
+"ترتيب الأدوات الأساسية" = "Core tool order";
+"تعذّر حفظ المجموعة" = "Could not save group";
+"حذف المجموعة" = "Delete group";
+"حذف المجموعة؟ تبقى الأقلام الافتراضية محفوظة." = "Delete this group? Your default pens stay saved.";
+"شريط أدوات الدراسة" = "Study toolbar";
+"مؤشر ليزر مؤقت" = "Temporary laser pointer";
+"مجموعات الأقلام حسب المادة" = "Pen groups by subject";
+"موضع الشريط" = "Toolbar position";
+"نقل لأسفل" = "Move down";
+"نقل لأعلى" = "Move up";
+"وضع أعسر" = "Left-handed mode";
+"إعدادات أدوات الدراسة" = "Study tool settings";
+"إنهاء مؤشر الليزر" = "End laser pointer";
+"يعكس توزيع الأدوات دون تغيير اتجاه النص." = "Mirrors tool placement without changing text direction.";

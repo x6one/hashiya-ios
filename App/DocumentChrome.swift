@@ -6,6 +6,7 @@ enum TayyaEditingTarget: String { case document, notes }
 /// Presentation only: all tools bind to the retained production editor owners.
 struct DocumentChrome: View {
     @ObservedObject var localization = TayyaLocalization.shared
+    @ObservedObject private var studySettings = StudyToolbarSettings.shared
     @ObservedObject var workspace: PDFWorkspace
     @ObservedObject var margins: MarginPages
     @ObservedObject var editor: MarginEditorState
@@ -60,30 +61,9 @@ struct DocumentChrome: View {
             .overlay(alignment: .top) { TayyaTheme.separator.frame(height: 0.5) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: TayyaMetrics.unit) {
-                    coreButton("قلم", symbol: "pencil.tip", selected: tool == .ink) {
-                        dismissPageKeyboard(); selectingPDFText = false
-                        if editsNotes {
-                            editor.handwriting = true; editor.drawing = true
-                            if editor.brush == .selection { editor.brush = lastNotesBrush }
-                        } else { workspace.tool = workspace.tool == .ink ? .read : .ink }
-                    }.accessibilityIdentifier("inkTool").accessibilityValue(String(workspace.inkStrokeCount))
-                    coreButton("نص", symbol: "textformat", selected: tool == .text) {
-                        dismissPageKeyboard(); selectingPDFText = false
-                        if editsNotes { editor.handwriting = false }
-                        else { workspace.tool = .text }
-                    }.accessibilityIdentifier("textTool")
-                    coreButton("تحديد", symbol: "lasso", selected: tool == .lasso) {
-                        dismissPageKeyboard(); selectingPDFText = false
-                        if editsNotes {
-                            if editor.brush != .selection { lastNotesBrush = editor.brush }
-                            editor.handwriting = true; editor.drawing = true; editor.brush = .selection
-                        }
-                        else { workspace.tool = .lasso }
-                    }.accessibilityIdentifier("selectTool")
-                    coreButton("الملاحظات", symbol: "note.text", selected: notesVisible, action: chooseNotes)
-                        .accessibilityIdentifier("openMargin")
-                    coreButton("صفحات", symbol: "square.grid.2x2", selected: false, action: openPages)
-                        .accessibilityIdentifier("documentPages")
+                    ForEach(studySettings.layout.leftHanded ? Array(studySettings.layout.tools.reversed()) : studySettings.layout.tools, id: \.self) { item in
+                        coreTool(item)
+                    }
                 }.padding(.horizontal, TayyaMetrics.inset).padding(.vertical, TayyaMetrics.unit)
             }
             .frame(height: typeSize >= .accessibility3 || verticalClass == .compact ? 52 : 60)
@@ -160,6 +140,40 @@ struct DocumentChrome: View {
         case .read:
             WorkspaceToolHint(text: "اختر أداة للكتابة أو واصل القراءة")
                 .padding(.horizontal, TayyaMetrics.inset)
+        }
+    }
+
+    @ViewBuilder private func coreTool(_ item: StudyCoreTool) -> some View {
+        switch item {
+        case .pen:
+            coreButton("قلم", symbol: "pencil.tip", selected: tool == .ink) {
+                dismissPageKeyboard(); selectingPDFText = false
+                if editsNotes {
+                    editor.handwriting = true; editor.drawing = true
+                    if editor.brush == .selection { editor.brush = lastNotesBrush }
+                } else { workspace.tool = workspace.tool == .ink ? .read : .ink }
+            }.accessibilityIdentifier("inkTool").accessibilityValue(String(workspace.inkStrokeCount))
+        case .text:
+            coreButton("نص", symbol: "textformat", selected: tool == .text) {
+                dismissPageKeyboard(); selectingPDFText = false
+                if editsNotes { editor.handwriting = false }
+                else { workspace.tool = .text }
+            }.accessibilityIdentifier("textTool")
+        case .selection:
+            coreButton("تحديد", symbol: "lasso", selected: tool == .lasso) {
+                dismissPageKeyboard(); selectingPDFText = false
+                if editsNotes {
+                    if editor.brush != .selection { lastNotesBrush = editor.brush }
+                    editor.handwriting = true; editor.drawing = true; editor.brush = .selection
+                }
+                else { workspace.tool = .lasso }
+            }.accessibilityIdentifier("selectTool")
+        case .notes:
+            coreButton("الملاحظات", symbol: "note.text", selected: notesVisible, action: chooseNotes)
+                .accessibilityIdentifier("openMargin")
+        case .pages:
+            coreButton("صفحات", symbol: "square.grid.2x2", selected: false, action: openPages)
+                .accessibilityIdentifier("documentPages")
         }
     }
 

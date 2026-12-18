@@ -29,9 +29,19 @@ struct PenPreset: Codable {
     }
 }
 
+struct StudyPenGroup: Codable, Identifiable {
+    var id: UUID
+    var name: String
+    var presets: [PenPreset]
+}
 @MainActor final class PenPresetStore: ObservableObject {
     static let key = "tayya.penPresets.v1"
     static let shared = PenPresetStore()
+    static let groupsKey = "tayya.penGroups.v1"
+    private struct GroupIndex: Codable { var version: Int; var selected: UUID?; var groups: [StudyPenGroup] }
+    @Published private(set) var groups: [StudyPenGroup] = []
+    @Published private(set) var selectedGroupID: UUID?
+    private var defaultPresets: [PenPreset] = []
     @Published private(set) var presets = [
         PenPreset(brush: .pen, red: 0.07, green: 0.25, blue: 0.22, width: 3),
         PenPreset(brush: .pencil, red: 0.77, green: 0.56, blue: 0.41, width: 2),
@@ -42,13 +52,60 @@ struct PenPreset: Codable {
     private var unreadable = false
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        guard defaults.object(forKey: Self.key) != nil else { return }
         do {
-            guard let data = defaults.data(forKey: Self.key) else { throw CocoaError(.fileReadCorruptFile) }
-            let loaded = try JSONDecoder().decode([PenPreset].self, from: data)
-            guard loaded.count == 3, loaded.allSatisfy(\.valid) else { throw CocoaError(.fileReadCorruptFile) }
-            presets = loaded
-        } catch { unreadable = true; self.error = error.localizedDescription }
+            if defaults.object(forKey: Self.key) != nil {
+                guard let data = defaults.data(forKey: Self.key) else { throw CocoaError(.fileReadCorruptFile) }
+                let loaded = try JSONDecoder().decode([PenPreset].self, from: data)
+                guard loaded.count == 3, loaded.allSatisfy(\.valid) else { throw CocoaError(.fileReadCorruptFile) }
+                presets = loaded
+            }
+            defaultPresets = presets
+            if defaults.object(forKey: Self.groupsKey) != nil {
+                guard let data = defaults.data(forKey: Self.groupsKey) else { throw CocoaError(.fileReadCorruptFile) }
+                let index = try JSONDecoder().decode(GroupIndex.self, from: data)
+                guard index.version == 1, Set(index.groups.map(\.id)).count == index.groups.count,
+                      Set(index.groups.map { $0.name.lowercased() }).count == index.groups.count,
+                      index.groups.allSatisfy({ Self.validName($0.name) && $0.presets.count == 3 && $0.presets.allSatisfy(\.valid) }),
+                      index.selected == nil || index.groups.contains(where: { $0.id == index.selected }) else { throw CocoaError(.fileReadCorruptFile) }
+                groups = index.groups; selectedGroupID = index.selected
+                if let selected = groups.first(where: { $0.id == index.selected }) { presets = selected.presets }
+            }
+        } catch { defaultPresets = presets; unreadable = true; self.error = error.localizedDescription }
+    }
+    private static func validName(_ name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed == name && !trimmed.isEmpty && name.count <= 80 && !name.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+    private func writeGroups(_ updated: [StudyPenGroup], selected: UUID?) -> Bool {
+        guard !unreadable else { return false }
+        do {
+            let data = try JSONEncoder().encode(GroupIndex(version: 1, selected: selected, groups: updated))
+            defaults.set(data, forKey: Self.groupsKey)
+            groups = updated; selectedGroupID = selected
+            presets = updated.first { $0.id == selected }?.presets ?? defaultPresets
+            error = nil; return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+    @discardableResult func selectGroup(_ id: UUID?) -> Bool {
+        guard id == nil || groups.contains(where: { $0.id == id }) else { return false }
+        return writeGroups(groups, selected: id)
+    }
+    func addGroup(name: String) -> UUID? {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.validName(value), !groups.contains(where: { $0.name.lowercased() == value.lowercased() }) else { return nil }
+        let group = StudyPenGroup(id: UUID(), name: value, presets: presets)
+        return writeGroups(groups + [group], selected: group.id) ? group.id : nil
+    }
+    @discardableResult func renameGroup(_ id: UUID, name: String) -> Bool {
+        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.validName(value), let index = groups.firstIndex(where: { $0.id == id }),
+              !groups.contains(where: { $0.id != id && $0.name.lowercased() == value.lowercased() }) else { return false }
+        var updated = groups; updated[index].name = value
+        return writeGroups(updated, selected: selectedGroupID)
+    }
+    @discardableResult func removeGroup(_ id: UUID) -> Bool {
+        guard groups.contains(where: { $0.id == id }) else { return false }
+        return writeGroups(groups.filter { $0.id != id }, selected: selectedGroupID == id ? nil : selectedGroupID)
     }
     @discardableResult func save(slot: Int, brush: InkBrush, color: Color, width: Double) -> Bool {
         guard !unreadable, presets.indices.contains(slot) else { return false }
@@ -58,9 +115,13 @@ struct PenPreset: Codable {
         guard value.valid else { return false }
         do {
             var updated = presets; updated[slot] = value
+            if let id = selectedGroupID, let index = groups.firstIndex(where: { $0.id == id }) {
+                var values = groups; values[index].presets = updated
+                return writeGroups(values, selected: id)
+            }
             let data = try JSONEncoder().encode(updated)
             defaults.set(data, forKey: Self.key)
-            presets = updated; error = nil
+            presets = updated; defaultPresets = updated; error = nil
             return true
         } catch { self.error = error.localizedDescription; return false }
     }
@@ -98,6 +159,7 @@ struct FavoritePenMenu: View {
             Image(systemName: "star").font(.system(size: TayyaMetrics.icon))
                 .frame(width: TayyaMetrics.touch, height: TayyaMetrics.touch)
         }.accessibilityLabel(TayyaLocalized("الأقلام المفضلة")).accessibilityIdentifier("favoritePens")
+            .accessibilityValue(store.groups.first { $0.id == store.selectedGroupID }?.name ?? TayyaLocalized("الافتراضية"))
             .alert(TayyaLocalized("تعذّر حفظ إعداد القلم"), isPresented: $failed) {
                 Button(TayyaLocalized("حسنًا")) { failed = false }
             } message: { Text(store.error ?? TayyaLocalized("اختر قلمًا ولونًا وسماكة صالحة قبل الحفظ.")) }

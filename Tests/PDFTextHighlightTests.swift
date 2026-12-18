@@ -102,6 +102,10 @@ final class PDFTextHighlightTests: XCTestCase {
                 let bounds = try box("Definition", on: page)
                 let source = CGPoint(x: bounds.midX, y: bounds.midY)
                 let drawing = PDFTextHighlighter.drawingPoint(source, on: page, in: view, canvas: canvas)
+                let mapping = try XCTUnwrap(HighlightSourceCalibration.capture(page: page, in: view, canvas: canvas))
+                let mapped = mapping.point(source), unprojected = try XCTUnwrap(mapping.inverse).point(drawing)
+                XCTAssertEqual(mapped.x, drawing.x, accuracy: 0.01); XCTAssertEqual(mapped.y, drawing.y, accuracy: 0.01)
+                XCTAssertEqual(unprojected.x, source.x, accuracy: 0.01); XCTAssertEqual(unprojected.y, source.y, accuracy: 0.01)
                 let native = canvas.convert(CGPoint(x: drawing.x * canvas.zoomScale, y: drawing.y * canvas.zoomScale), to: view)
                 let expected = view.convert(source, from: page)
                 XCTAssertEqual(native.x, expected.x, accuracy: 0.01)
@@ -117,7 +121,40 @@ final class PDFTextHighlightTests: XCTestCase {
                 let mask = try XCTUnwrap(proposal.strokes.first?.mask)
                 XCTAssertTrue(mask.contains(drawing))
                 XCTAssertEqual(proposal.strokes.first?.ink.inkType, .marker)
+                // The summary reads existing archives, not freshly constructed
+                // in-memory masks. Verify the real native codec round trip.
+                let fitted = try PKDrawing(data: PKDrawing(strokes: proposal.strokes).dataRepresentation())
+                let inferred = try XCTUnwrap(HighlightSourceCalibration.fromTrustedWord(sourceBox: bounds,
+                    stroke: try XCTUnwrap(fitted.strokes.first)))
+                XCTAssertEqual(inferred.point(source).x, drawing.x, accuracy: 0.01)
+                XCTAssertEqual(inferred.point(source).y, drawing.y, accuracy: 0.01)
+                let region = fitted.bounds.insetBy(dx: -12, dy: -12)
+                let originalBytes = try Data(contentsOf: workspace.fileURL)
+                let excerpt = try HighlightSnippetRenderer.image(page: page, drawing: fitted, region: region, mapping: mapping)
+                let pixels = try sourceExcerptPixels(excerpt)
+                XCTAssertGreaterThan(pixels.text, 20, "A real source excerpt must include readable source glyphs at the calibrated ink location")
+                XCTAssertGreaterThan(pixels.marker, 20, "The actual fitted marker must be rendered once beside the same source glyphs")
+                XCTAssertEqual(try Data(contentsOf: workspace.fileURL), originalBytes)
+                let evidence = XCTAttachment(data: try XCTUnwrap(excerpt.pngData()), uniformTypeIdentifier: "public.png")
+                evidence.name = "F07-Actual-Source-Excerpt-Crop-Rotation-\(rotation)"; evidence.lifetime = .keepAlways; add(evidence)
             }
+        }
+    }
+    @MainActor private func sourceExcerptPixels(_ image: UIImage) throws -> (text: Int, marker: Int) {
+        let cg = try XCTUnwrap(image.cgImage)
+        var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        return try bytes.withUnsafeMutableBytes { raw in
+            let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+            var text = 0, marker = 0
+            for offset in stride(from: 0, to: raw.count, by: 4) {
+                let r = Int(raw[offset]), g = Int(raw[offset + 1]), b = Int(raw[offset + 2])
+                if r < 100 && g < 100 && b < 100 { text += 1 }
+                if r > 180 && g > 180 && b < 220 { marker += 1 }
+            }
+            return (text, marker)
         }
     }
     @MainActor func testNoTextFallbackKeepsCurvedContactsAndOneUndoOnBothOwners() throws {

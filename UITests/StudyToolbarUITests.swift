@@ -22,6 +22,16 @@ final class StudyToolbarUITests: XCTestCase {
         tapCompletedNativeMenuItem(app.buttons["studyToolbarSettings"])
         XCTAssertTrue(app.buttons["closeStudySettings"].waitForExistence(timeout: 5))
     }
+    private func selectPlacement(_ title: String, in app: XCUIApplication) {
+        app.buttons["studyToolbarPlacement"].tap()
+        // A standard Picker option has a visible native label, not the custom
+        // action identifier required by tapCompletedNativeMenuItem.
+        let option = app.buttons[title]
+        XCTAssertTrue(option.waitForExistence(timeout: 5)); XCTAssertTrue(option.isEnabled); XCTAssertTrue(option.isHittable)
+        XCTAssertEqual(option.label, title); XCTAssertTrue(app.windows.firstMatch.frame.contains(option.frame))
+        option.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(option.waitForNonExistence(timeout: 5))
+    }
     private func expose(_ item: XCUIElement, in app: XCUIApplication, upwards: Bool = true) {
         for _ in 0..<4 {
             if item.exists && item.isHittable { return }
@@ -76,8 +86,11 @@ final class StudyToolbarUITests: XCTestCase {
     func testSubjectSelectionSurvivesRelaunchAndDefaultPensRemainAvailable() {
         let app = open(); settings(app)
         let add = app.buttons["addStudyPenGroup"]; expose(add, in: app); add.tap()
-        let name = app.alerts.textFields["studyPenGroupName"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5)); name.tap(); name.typeText("Physics review")
+        let alert = app.alerts["اسم مجموعة الأقلام"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5)); XCTAssertEqual(alert.textFields.count, 1)
+        let name = alert.textFields.firstMatch
+        XCTAssertEqual(name.placeholderValue, "اسم المادة")
+        name.tap(); name.typeText("Physics review")
         app.alerts.buttons["حفظ"].tap()
         app.buttons["closeStudySettings"].tap(); app.buttons["inkTool"].tap()
         XCTAssertEqual(app.buttons["favoritePens"].value as? String, "Physics review")
@@ -100,8 +113,7 @@ final class StudyToolbarUITests: XCTestCase {
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.76)).press(forDuration: 0.1,
             thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.76)))
         count(app.buttons["inkTool"], equals: baseline + 1)
-        settings(app); app.buttons["studyToolbarPlacement"].tap()
-        tapCompletedNativeMenuItem(app.buttons["أعلى"])
+        settings(app); selectPlacement("أعلى", in: app)
         let left = app.switches["studyLeftHanded"]
         XCTAssertEqual(left.value as? String, "0"); left.tap()
         app.buttons["closeStudySettings"].tap()
@@ -111,8 +123,7 @@ final class StudyToolbarUITests: XCTestCase {
         count(app.buttons["inkTool"], equals: baseline + 1)
         revealInk("inkUndo", in: app).tap(); count(app.buttons["inkTool"], equals: baseline)
         revealInk("inkRedo", in: app).tap(); count(app.buttons["inkTool"], equals: baseline + 1)
-        settings(app); app.buttons["studyToolbarPlacement"].tap()
-        tapCompletedNativeMenuItem(app.buttons["أسفل"])
+        settings(app); selectPlacement("أسفل", in: app)
         app.switches["studyLeftHanded"].tap(); app.buttons["closeStudySettings"].tap()
         XCTAssertEqual(canvas.frame, original)
         settings(app); app.switches["studyHideWhileReading"].tap(); app.buttons["closeStudySettings"].tap()

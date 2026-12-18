@@ -41,9 +41,11 @@ final class StudioUndoIsolationTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 440, height: 956)
+        // Use the connected production scene instead of imposing a phone-sized
+        // window on iPad. Finish the window's own layout before querying PDFKit.
+        window.frame = scene.coordinateSpace.bounds
         let host = UIHostingController(rootView: NativePDF(workspace: workspace))
-        window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
+        window.rootViewController = host; window.makeKeyAndVisible(); window.layoutIfNeeded(); host.view.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil; previousWindow?.makeKeyAndVisible() }
         func canvases(in view: UIView) -> [LassoCanvas] {
             (view as? LassoCanvas).map { [$0] } ?? view.subviews.flatMap { canvases(in: $0) }

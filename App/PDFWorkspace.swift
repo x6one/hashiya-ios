@@ -455,7 +455,10 @@ struct DocumentScreen: View {
                     .frame(width: showsSidebar ? TayyaMetrics.pageSidebar : 0).clipped()
                     .opacity(showsSidebar ? 1 : 0).allowsHitTesting(showsSidebar).accessibilityHidden(!showsSidebar)
             }
-            retainedDocumentSurface.overlay { StudyLaserPointer(enabled: laserEnabled) }
+            retainedDocumentSurface.overlay {
+                StudyLaserPointer(enabled: laserEnabled)
+                    .allowsHitTesting(laserEnabled).accessibilityHidden(!laserEnabled)
+            }
         }
     }
     private var showsSidebar: Bool {

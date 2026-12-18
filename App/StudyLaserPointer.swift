@@ -11,6 +11,7 @@ struct StudyLaserPointer: UIViewRepresentable {
     func updateUIView(_ view: StudyLaserView, context: Context) {
         view.reducedMotion = reducedMotion
         view.isHidden = !enabled; view.isUserInteractionEnabled = enabled
+        view.isAccessibilityElement = enabled; view.accessibilityElementsHidden = !enabled
         if !enabled { view.clear() }
     }
     static func dismantleUIView(_ view: StudyLaserView, coordinator: ()) { view.clear() }
@@ -23,7 +24,7 @@ final class StudyLaserView: UIView {
     var reducedMotion = false
     init() {
         super.init(frame: .zero)
-        isOpaque = false; backgroundColor = .clear; isMultipleTouchEnabled = false
+        isOpaque = false; backgroundColor = .clear; isMultipleTouchEnabled = false; clipsToBounds = true
         isAccessibilityElement = true; accessibilityLabel = TayyaLocalized("مؤشر ليزر مؤقت")
         accessibilityIdentifier = "studyLaserSurface"; accessibilityTraits = .allowsDirectInteraction
         beam.strokeColor = UIColor.systemRed.cgColor; beam.fillColor = UIColor.clear.cgColor

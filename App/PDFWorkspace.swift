@@ -1381,7 +1381,6 @@ struct NativePDF: UIViewRepresentable {
         let workspace: PDFWorkspace
         var canvases: [Int: LassoCanvas] = [:]
         var answerMaskSurfaces: [Int: AnswerMaskSurface] = [:]
-        var answerMaskCanvasPinches: [Int: Bool] = [:]
         var answerMaskSourceIDs: [UUID] = []
         var answerMaskSourceDocument: ObjectIdentifier?
         var answerMaskVisibleText: [Int: (signature: String, text: String?)] = [:]
@@ -1456,9 +1455,6 @@ struct NativePDF: UIViewRepresentable {
         }
         func setDrawing(_ value: Bool, assistShapes: Bool = false) {
             self.assistShapes = assistShapes
-            if workspace.answerQuiz.active {
-                for canvas in canvases.values { captureAnswerMaskCanvasPinch(canvas) }
-            }
             #if DEBUG
             NativeInkOwnershipTrace.record(19)
             #endif

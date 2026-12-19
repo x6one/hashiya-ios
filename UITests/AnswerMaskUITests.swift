@@ -37,7 +37,7 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.frame.contains(submenu.frame))
         submenu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         revealMenuItem("answerQuiz", in: app, siblings: ["studyToolbarSettings", "studyLaserToggle", "highlightSummary"])
-        tapCompletedNativeMenuItem(app.buttons["answerQuiz"])
+        tapNativeAction(app.buttons["answerQuiz"])
         XCTAssertTrue(app.buttons["addAnswerMask"].waitForExistence(timeout: 5))
     }
     private func drag(_ canvas: XCUIElement, from: CGVector = CGVector(dx: 0.12, dy: 0.25), to: CGVector = CGVector(dx: 0.88, dy: 0.75)) {
@@ -77,7 +77,17 @@ final class AnswerMaskUITests: XCTestCase {
     private func action(_ name: String, _ app: XCUIApplication) {
         app.buttons["answerMaskActions"].tap()
         revealMenuItem(name, in: app, siblings: ["gradeAnswerMask-known", "gradeAnswerMask-review", "gradeAnswerMask-unknown", "editAnswerMask", "duplicateAnswerMask", "deleteAnswerMask"])
-        tapCompletedNativeMenuItem(app.buttons[name])
+        tapNativeAction(app.buttons[name])
+    }
+    private func tapNativeAction(_ item: XCUIElement) {
+        // isHittable means SOME point is reachable, not that the center of an
+        // unclipped AX rectangle lies inside the popover. Use XCTest's actual
+        // visible hit point; the old forced center only dismissed iPad menus.
+        XCTAssertTrue(item.exists); XCTAssertTrue(item.isEnabled); XCTAssertTrue(item.isHittable)
+        item.tap()
+        let result = observeNativeMenuAbsence(of: item)
+        XCTAssertTrue(result.absent, "Keep the same native five-second dismissal contract")
+        XCTAssertTrue(result.foreground)
     }
     private func revealMenuItem(_ identifier: String, in app: XCUIApplication, siblings: [String]) {
         // At largest Dynamic Type the fourth submenu row is below the native
@@ -184,8 +194,13 @@ final class AnswerMaskUITests: XCTestCase {
         count(app.staticTexts["answerMaskCount"], 1); XCTAssertTrue(mask(app).exists)
         action("duplicateAnswerMask", app); count(app.staticTexts["answerMaskCount"], 2)
         action("deleteAnswerMask", app)
-        let confirm = app.buttons["confirmDeleteAnswerMask"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5)); confirm.tap()
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        let confirmations = sheet.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "confirmDeleteAnswerMask", "حذف القناع"))
+            .allElementsBoundByIndex.filter { $0.buttons.matching(identifier: "confirmDeleteAnswerMask").count == 0 }
+        XCTAssertEqual(confirmations.count, 1, "SwiftUI exports both a wrapper and its actual child button with the same ID; require one native leaf in the real sheet")
+        guard let confirm = confirmations.first else { return }
+        XCTAssertTrue(confirm.isHittable); confirm.tap()
         count(app.staticTexts["answerMaskCount"], 1)
         XCUIDevice.shared.orientation = .landscapeLeft
         let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -245,5 +260,30 @@ final class AnswerMaskUITests: XCTestCase {
         if !sidebar { app.buttons["documentPages"].tap() }
         XCTAssertTrue(app.images["pagePreview-1"].waitForExistence(timeout: 10), "Ordinary previews must return without modifying their cache or original PDF")
         XCTAssertFalse(app.images["concealedPagePreview-1"].exists)
+    }
+    func testOrdinaryReaderReallyZoomsAfterTheSameSplitResizeAndRotationWithoutQuiz() {
+        // Positive control for the actual PDF zoom requirement, not a mock
+        // scale value. Distinguish reader-wide behavior from mask interception.
+        let app = open(english: false)
+        app.buttons["workspaceActions"].tap(); tapCompletedNativeMenuItem(app.buttons["splitDocumentNotes"])
+        let divider = app.descendants(matching: .any)["splitDivider"].firstMatch
+        XCTAssertTrue(divider.waitForExistence(timeout: 5))
+        let start = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: -45, dy: -40)))
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = app.windows.firstMatch.frame; return frame.width > frame.height
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 10), .completed)
+        let word = app.staticTexts["MASKANSWER42"].firstMatch
+        XCTAssertTrue(word.waitForExistence(timeout: 5))
+        let before = word.frame.width; XCTAssertGreaterThan(before, 0)
+        capture("F08-Actual-Read-Only-PDF-Before-Control-Pinch")
+        app.otherElements["pdfCanvas"].pinch(withScale: 1.3, velocity: 1)
+        let zoomed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in word.frame.width > before * 1.05 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [zoomed], timeout: 10), .completed,
+                       "The real native source glyphs must enlarge in the ordinary reader under the same gesture and split layout")
+        XCTAssertEqual(app.textFields["pageNumber"].value as? String, "1")
+        capture("F08-Actual-Read-Only-PDF-After-Control-Pinch")
     }
 }

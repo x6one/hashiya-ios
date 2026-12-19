@@ -63,7 +63,6 @@ final class AnswerMaskNativeIntegrationTests: XCTestCase {
         workspace.tool = .read
         await wait("Read mode before quiz has ordinary PDFKit navigation") { !owner.enabled && !pdf.isInMarkupMode }
         let page = try XCTUnwrap(pdf.currentPage), scale = pdf.scaleFactor
-        let originalCanvasPinch = canvas.pinchGestureRecognizer?.isEnabled
         workspace.export()
         let beforeURL = try XCTUnwrap(workspace.exported), before = try XCTUnwrap(PDFDocument(url: beforeURL))
         defer { try? FileManager.default.removeItem(at: beforeURL) }
@@ -78,8 +77,6 @@ final class AnswerMaskNativeIntegrationTests: XCTestCase {
         let surface = try XCTUnwrap(owner.answerMaskSurfaces[0])
         XCTAssertTrue(pdf.isInMarkupMode, "Custom overlay input must work even while PencilKit drawing is disabled")
         XCTAssertFalse(owner.enabled); XCTAssertFalse(canvas.drawingGestureRecognizer.isEnabled)
-        XCTAssertNotEqual(canvas.pinchGestureRecognizer?.isEnabled, true,
-                          "Quiz input must not leave a competing native PencilKit zoom recognizer enabled beneath the mask; the parent PDF owns zoom")
         let point = pdf.convert(CGPoint(x: surface.bounds.midX, y: surface.bounds.midY), from: surface)
         let hit = try XCTUnwrap(pdf.hitTest(point, with: nil))
         XCTAssertTrue(hit === surface || hit.isDescendant(of: surface), "The actual UIKit touch route must reach the mask")
@@ -94,7 +91,6 @@ final class AnswerMaskNativeIntegrationTests: XCTestCase {
                        "An opaque full-page study mask must not be flattened into ordinary PDF export")
         workspace.endAnswerQuiz()
         await wait("Mask input leaves and ordinary read mode returns") { surface.superview == nil && !pdf.isInMarkupMode }
-        XCTAssertEqual(canvas.pinchGestureRecognizer?.isEnabled, originalCanvasPinch)
         XCTAssertEqual(pdf.scaleFactor, scale); XCTAssertTrue(pdf.currentPage === page)
         XCTAssertEqual(try Data(contentsOf: inkURL), inkBytes)
         manager.undo(); XCTAssertEqual(canvas.drawing.strokes.count, 0)

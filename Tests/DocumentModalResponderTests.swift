@@ -5,6 +5,13 @@ import PencilKit
 @testable import Hashiya
 
 final class DocumentModalResponderTests: XCTestCase {
+    @MainActor private final class AppearedHost: UIHostingController<NativePDF> {
+        var appeared: (() -> Void)?
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            let ready = appeared; appeared = nil; ready?()
+        }
+    }
     @MainActor func testReaderPageNotificationsCannotStealPresentedTextInputOrDiscardItsInkUndo() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -14,9 +21,13 @@ final class DocumentModalResponderTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first { $0.isKeyWindow }, window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
-        let host = UIHostingController(rootView: NativePDF(workspace: workspace))
+        let host = AppearedHost(rootView: NativePDF(workspace: workspace))
+        let appearance = expectation(description: "Native document presenter finished appearing")
+        host.appeared = { appearance.fulfill() }
         window.rootViewController = host; window.makeKeyAndVisible(); window.layoutIfNeeded(); host.view.layoutIfNeeded()
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let didAppear = await XCTWaiter.fulfillment(of: [appearance], timeout: 3)
+        XCTAssertEqual(didAppear, .completed)
         let mounted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard let owner = workspace.view?.pageOverlayViewProvider as? NativePDF.Coordinator else { return false }
             return owner.canvases[0]?.window === window

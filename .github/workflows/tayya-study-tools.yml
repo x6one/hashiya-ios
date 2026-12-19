@@ -50,11 +50,11 @@ jobs:
               with open(os.environ['GITHUB_ENV'],'a') as out: out.write(family.upper()+'_SIMULATOR_ID='+selected[family]['udid']+'\n')
           with open('study-devices.json','w') as out: json.dump({'sha':os.environ['GITHUB_SHA'],'devices':selected},out)
           PYTHONSIM
-      - name: Verify cooperative native modal responder regression on iPhone
+      - name: Verify appeared-host native modal responder regression on iPhone
         run: |
           set -o pipefail
           xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/DocumentModalResponderTests 2>&1 | tee study-iPhone.log
-      - name: Verify cooperative native modal responder regression on iPad
+      - name: Verify appeared-host native modal responder regression on iPad
         if: ${{ !cancelled() && steps.devices.outcome == 'success' && steps.verify.outcome == 'success' }}
         run: |
           set -o pipefail
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Tayya-study-cooperative-modal-responder-both-devices
+          name: Tayya-study-appeared-host-modal-responder-both-devices
           path: |
             study-devices.json
             study-*.log

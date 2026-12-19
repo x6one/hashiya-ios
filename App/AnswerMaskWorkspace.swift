@@ -34,7 +34,7 @@ extension PDFWorkspace {
             var state = AnswerMaskQuizState(); state.masks = masks; state.mode = .study
             answerQuiz = state; return true
         } catch {
-            error = TayyaLocalized("تعذّر قراءة أقنعة الاختبار. بقيت البيانات المحفوظة دون تغيير.")
+            self.error = TayyaLocalized("تعذّر قراءة أقنعة الاختبار. بقيت البيانات المحفوظة دون تغيير.")
             return false
         }
     }

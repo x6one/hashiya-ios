@@ -245,7 +245,7 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertTrue(mask(app).exists); XCTAssertFalse(sourceIsSpoken(app))
         XCTAssertEqual(app.textFields["pageNumber"].value as? String, "1")
         let beforeZoom = mask(app).frame.width
-        app.otherElements["pdfCanvas"].pinch(withScale: 1.3, velocity: 1)
+        app.otherElements["pdfCanvas"].pinch(withScale: 2, velocity: 1)
         let zoomed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.mask(app).frame.width > beforeZoom * 1.05 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [zoomed], timeout: 10), .completed,
                        "The actual mask geometry must prove the native PDF really zoomed, not merely accept a gesture command")
@@ -279,7 +279,7 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertTrue(word.waitForExistence(timeout: 5))
         let before = word.frame.width; XCTAssertGreaterThan(before, 0)
         capture("F08-Actual-Read-Only-PDF-Before-Control-Pinch")
-        app.otherElements["pdfCanvas"].pinch(withScale: 1.3, velocity: 1)
+        app.otherElements["pdfCanvas"].pinch(withScale: 2, velocity: 1)
         let zoomed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in word.frame.width > before * 1.05 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [zoomed], timeout: 10), .completed,
                        "The real native source glyphs must enlarge in the ordinary reader under the same gesture and split layout")

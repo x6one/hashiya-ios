@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A separate study layer. It owns no PDF, PKDrawing, UndoManager, recorder or
 /// file writer. A controller explicitly commits rectangles and reveal state.
-@MainActor final class AnswerMaskSurface: UIView, UIGestureRecognizerDelegate {
+@MainActor final class AnswerMaskSurface: UIView {
     enum Mode: Equatable { case inactive, study, create, replace(UUID) }
     var onActivate: ((UUID) -> Void)?
     var onCommit: ((AnswerMaskRegion, UUID?) -> Void)?
@@ -36,15 +36,9 @@ import SwiftUI
         shield.isHidden = true; draft.isHidden = true
         pan.minimumNumberOfTouches = 1; pan.maximumNumberOfTouches = 1
         addGestureRecognizer(pan); addGestureRecognizer(tap); tap.require(toFail: pan)
-        pan.delegate = self; tap.delegate = self
         pan.isEnabled = false; tap.isEnabled = false; isUserInteractionEnabled = false
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        // Masks consume one-finger input; the ancestor PDF keeps its native
-        // two-finger zoom even when both touches start on an opaque mask.
-        otherGestureRecognizer is UIPinchGestureRecognizer
-    }
     override func didMoveToWindow() { super.didMoveToWindow(); onLayout?() }
     override func layoutSubviews() {
         super.layoutSubviews()

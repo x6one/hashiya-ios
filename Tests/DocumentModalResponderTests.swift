@@ -5,7 +5,7 @@ import PencilKit
 @testable import Hashiya
 
 final class DocumentModalResponderTests: XCTestCase {
-    @MainActor func testReaderPageNotificationsCannotStealPresentedTextInputOrDiscardItsInkUndo() throws {
+    @MainActor func testReaderPageNotificationsCannotStealPresentedTextInputOrDiscardItsInkUndo() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let library = LibraryStore(root: root, seedDemo: false)
@@ -21,8 +21,10 @@ final class DocumentModalResponderTests: XCTestCase {
             guard let owner = workspace.view?.pageOverlayViewProvider as? NativePDF.Coordinator else { return false }
             return owner.canvases[0]?.window === window
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [mounted], timeout: 3), .completed)
+        let didMount = await XCTWaiter.fulfillment(of: [mounted], timeout: 3)
+        XCTAssertEqual(didMount, .completed)
         let pdf = try XCTUnwrap(workspace.view), owner = try XCTUnwrap(pdf.pageOverlayViewProvider as? NativePDF.Coordinator)
+        XCTAssertTrue(owner.enabled)
         let canvas = try XCTUnwrap(owner.canvases[0])
         XCTAssertTrue(canvas.becomeFirstResponder())
         let undo = try XCTUnwrap(canvas.undoManager), groups = undo.groupsByEvent
@@ -46,7 +48,10 @@ final class DocumentModalResponderTests: XCTestCase {
             }
             let presented = expectation(description: "Actual presented native text editor")
             host.present(controller, animated: false) { presented.fulfill() }
-            XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 3), .completed)
+            // Yield the main actor while UIKit completes its presentation.
+            // Blocking it with XCTWaiter.wait can delay the completion itself.
+            let didPresent = await XCTWaiter.fulfillment(of: [presented], timeout: 3)
+            XCTAssertEqual(didPresent, .completed)
             XCTAssertTrue(input.becomeFirstResponder()); XCTAssertTrue(input.isFirstResponder)
             // The production observer can run during the underlying PDF's
             // sheet-induced layout. Text input must retain responder ownership.
@@ -57,7 +62,8 @@ final class DocumentModalResponderTests: XCTestCase {
             XCTAssertTrue(pdf.currentPage === selected); XCTAssertEqual(pdf.scaleFactor, scale)
             let dismissed = expectation(description: "Native editor dismissal")
             controller.dismiss(animated: false) { dismissed.fulfill() }
-            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 3), .completed)
+            let didDismiss = await XCTWaiter.fulfillment(of: [dismissed], timeout: 3)
+            XCTAssertEqual(didDismiss, .completed)
         }
         NotificationCenter.default.post(name: .PDFViewVisiblePagesChanged, object: pdf)
         XCTAssertTrue(canvas.isFirstResponder)

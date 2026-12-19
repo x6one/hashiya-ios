@@ -1337,6 +1337,8 @@ struct NativePDF: UIViewRepresentable {
         let hold = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.hold(_:)))
         let secondary = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:))); secondary.buttonMaskRequired = .secondary
         let drag = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.drag(_:))); drag.delegate = context.coordinator
+        context.coordinator.annotationDrag = drag
+        drag.isEnabled = workspace.tool == .text && !workspace.answerQuiz.active
         for recognizer in [single, double, hold, secondary] {
             recognizer.delegate = context.coordinator
         }
@@ -1397,6 +1399,7 @@ struct NativePDF: UIViewRepresentable {
         private var appliedWidth: Double?
         var enabled = false
         var assistShapes = false
+        weak var annotationDrag: UIPanGestureRecognizer?
         var dragging: PageText?
         var dragOrigin: CGPoint?
         init(workspace: PDFWorkspace) { self.workspace = workspace }
@@ -1454,6 +1457,9 @@ struct NativePDF: UIViewRepresentable {
             if gesture.state == .cancelled || gesture.state == .failed { if let original = dragging { workspace.previewPosition(original) }; dragging = nil; dragOrigin = nil }
         }
         func setDrawing(_ value: Bool, assistShapes: Bool = false) {
+            // Opt out before recognition starts; a text-only pan must not
+            // compete with PDFKit navigation in reader, ink, or quiz mode.
+            annotationDrag?.isEnabled = workspace.tool == .text && !workspace.answerQuiz.active
             self.assistShapes = assistShapes
             #if DEBUG
             NativeInkOwnershipTrace.record(19)

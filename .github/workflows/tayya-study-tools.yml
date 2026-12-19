@@ -53,12 +53,12 @@ jobs:
       - name: Verify actual mask integration and native input on iPhone
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/AnswerMaskAccessibleTextTests/testPartiallyRevealedTextAnnotationsCannotLeakTheirWholeContents -only-testing:HashiyaUITests/AnswerMaskUITests 2>&1 | tee study-iPhone.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/AnswerMaskNativeIntegrationTests -only-testing:HashiyaUITests/AnswerMaskUITests 2>&1 | tee study-iPhone.log
       - name: Verify actual mask integration and native input on iPad
         if: ${{ !cancelled() && steps.devices.outcome == 'success' && steps.verify.outcome == 'success' }}
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPad.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/AnswerMaskAccessibleTextTests/testPartiallyRevealedTextAnnotationsCannotLeakTheirWholeContents -only-testing:HashiyaUITests/AnswerMaskUITests 2>&1 | tee study-iPad.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPad.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/AnswerMaskNativeIntegrationTests -only-testing:HashiyaUITests/AnswerMaskUITests 2>&1 | tee study-iPad.log
       - name: Preserve separate native summaries and original screenshots
         if: always()
         run: |
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Tayya-study-answer-mask-remaining-both-devices
+          name: Tayya-study-answer-mask-input-both-devices
           path: |
             study-devices.json
             study-*.log

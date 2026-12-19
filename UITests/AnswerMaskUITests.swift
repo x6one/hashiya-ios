@@ -4,6 +4,7 @@ import UIKit
 /// Real production reader and native overlay, with an isolated real five-page
 /// PDF. No fake mask state, touch injection into models, or screenshot editing.
 final class AnswerMaskUITests: XCTestCase {
+    private var answerFrame = CGRect.zero
     override func tearDown() { XCUIDevice.shared.orientation = .portrait; super.tearDown() }
     private func open(english: Bool, large: Bool = false) -> XCUIApplication {
         continueAfterFailure = false; XCUIDevice.shared.orientation = .portrait
@@ -17,6 +18,12 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertTrue(document.waitForExistence(timeout: 15)); document.tap()
         XCTAssertTrue(app.buttons["inkTool"].waitForExistence(timeout: 10))
         app.buttons["fitDocumentPage"].tap()
+        if large {
+            let answer = app.staticTexts["MASKANSWER42"].firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 10))
+            answerFrame = answer.frame
+            XCTAssertTrue(app.otherElements["pdfCanvas"].frame.contains(answerFrame), "The real native source word must be visible before covering it")
+        }
         return app
     }
     private func count(_ item: XCUIElement, _ value: Int) {
@@ -36,10 +43,24 @@ final class AnswerMaskUITests: XCTestCase {
     private func drag(_ canvas: XCUIElement, from: CGVector = CGVector(dx: 0.12, dy: 0.25), to: CGVector = CGVector(dx: 0.88, dy: 0.75)) {
         canvas.coordinate(withNormalizedOffset: from).press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: to))
     }
-    private func create(_ app: XCUIApplication) {
-        app.buttons["addAnswerMask"].tap(); drag(app.otherElements["pdfCanvas"])
+    private func create(_ app: XCUIApplication, exactAnswer: Bool = false) {
+        app.buttons["addAnswerMask"].tap()
+        if exactAnswer { coverActualAnswer(in: app, padding: 12) }
+        else { drag(app.otherElements["pdfCanvas"]) }
         count(app.staticTexts["answerMaskCount"], 1)
         XCTAssertTrue(mask(app).waitForExistence(timeout: 5), "Require a calibrated real mask, not the unready opaque shield")
+    }
+    private func coverActualAnswer(in app: XCUIApplication, padding: CGFloat) {
+        // UIKit chrome grows with Dynamic Type, but PDF glyphs keep native
+        // source coordinates. The old viewport fractions covered blank paper
+        // ABOVE the word at largest text (original failure video proves this).
+        let rectangle = answerFrame.insetBy(dx: -padding, dy: -padding)
+            .intersection(app.otherElements["pdfCanvas"].frame.insetBy(dx: 2, dy: 2))
+        XCTAssertTrue(rectangle.contains(answerFrame)); XCTAssertFalse(rectangle.isEmpty)
+        let window = app.windows.firstMatch, origin = window.frame.origin
+        let start = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rectangle.minX - origin.x, dy: rectangle.minY - origin.y))
+        let end = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: rectangle.maxX - origin.x, dy: rectangle.maxY - origin.y))
+        start.press(forDuration: 0.1, thenDragTo: end)
     }
     private func mask(_ app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "answerMask-")).firstMatch
@@ -70,32 +91,31 @@ final class AnswerMaskUITests: XCTestCase {
         let item = app.buttons[identifier]
         for _ in 0..<4 {
             if let row = try? item.snapshot(), row.isEnabled, !row.frame.isEmpty,
-               app.windows.firstMatch.frame.contains(row.frame), viewport.map({ $0.frame.contains(row.frame) }) ?? item.isHittable {
+               app.windows.firstMatch.frame.contains(row.frame), item.isHittable,
+               viewport.map({ $0.frame.contains(row.frame) }) ?? true {
                 return
             }
-            guard let viewport else {
+            // The collection's AX frame can describe its full scroll content,
+            // not the shorter popover clip. Start a real scroll on a currently
+            // hittable sibling instead of the off-popover content center.
+            let anchor = identifiers.map { app.buttons[$0] }.first { node in
+                node.exists && node.isHittable && app.windows.firstMatch.frame.contains(node.frame)
+            }
+            guard let scrollTarget = anchor ?? viewport else {
                 XCTFail("Require the actual native menu scroll viewport before touching a clipped row"); return
             }
-            if item.exists && item.frame.minY < viewport.frame.minY { viewport.swipeDown() }
-            else { viewport.swipeUp() }
+            if let viewport, item.exists && item.frame.minY < viewport.frame.minY { scrollTarget.swipeDown() }
+            else { scrollTarget.swipeUp() }
         }
         XCTFail("The complete native menu action must be inside its own viewport")
     }
     private func reopenDocument(_ app: XCUIApplication) {
-        let document = app.buttons["openNotebook-Tayya Study"]
-        XCTAssertTrue(document.waitForExistence(timeout: 10))
-        let scroll = app.scrollViews.containing(.button, identifier: "openNotebook-Tayya Study").firstMatch
-        XCTAssertTrue(scroll.exists)
-        func visible() -> Bool {
-            let top = app.navigationBars.firstMatch.frame.maxY, bottom = app.buttons["libraryHome"].frame.minY
-            return document.isHittable && document.frame.minY >= top && document.frame.maxY <= bottom
-        }
-        for _ in 0..<4 {
-            if visible() { break }
-            if document.frame.minY < app.navigationBars.firstMatch.frame.maxY { scroll.swipeDown() }
-            else { scroll.swipeUp() }
-        }
-        XCTAssertTrue(visible(), "The card's center was below the fixed library tab bar; reveal the actual whole card before tapping")
+        // The real Continue card explicitly names the same last-opened book.
+        // Its verified visible target avoids full-screen swipes oscillating
+        // over the grid card. Reopen/source/mask/grade assertions stay intact.
+        let document = app.buttons["continueNotebook"]
+        XCTAssertTrue(document.waitForExistence(timeout: 10)); XCTAssertTrue(document.label.contains("Tayya Study"))
+        XCTAssertTrue(document.isHittable); XCTAssertTrue(app.windows.firstMatch.frame.contains(document.frame))
         document.tap()
     }
     private func inkAction(_ name: String, _ app: XCUIApplication) {
@@ -157,10 +177,10 @@ final class AnswerMaskUITests: XCTestCase {
     }
     func testArabicLargeDarkMaskEditingDuplicateDeleteAndActualLandscapeSplit() {
         let app = open(english: false, large: true)
-        quiz(app); create(app); XCTAssertFalse(sourceIsSpoken(app))
+        quiz(app); create(app, exactAnswer: true); XCTAssertFalse(sourceIsSpoken(app))
         capture("F08-Arabic-Largest-Text-Dark-Covered")
         mask(app).tap(); action("editAnswerMask", app)
-        drag(app.otherElements["pdfCanvas"], from: CGVector(dx: 0.08, dy: 0.18), to: CGVector(dx: 0.92, dy: 0.8))
+        coverActualAnswer(in: app, padding: 20)
         count(app.staticTexts["answerMaskCount"], 1); XCTAssertTrue(mask(app).exists)
         action("duplicateAnswerMask", app); count(app.staticTexts["answerMaskCount"], 2)
         action("deleteAnswerMask", app)

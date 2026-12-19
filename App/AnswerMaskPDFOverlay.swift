@@ -3,7 +3,16 @@ import PencilKit
 import UIKit
 
 extension NativePDF.Coordinator {
+    func captureAnswerMaskCanvasPinch(_ canvas: LassoCanvas) {
+        guard answerMaskCanvasPinches[canvas.tag] == nil, let pinch = canvas.pinchGestureRecognizer else { return }
+        answerMaskCanvasPinches[canvas.tag] = pinch.isEnabled
+    }
+    private func restoreAnswerMaskCanvasPinches() {
+        for (index, enabled) in answerMaskCanvasPinches { canvases[index]?.pinchGestureRecognizer?.isEnabled = enabled }
+        answerMaskCanvasPinches.removeAll()
+    }
     func clearAnswerMaskSurfaces() {
+        restoreAnswerMaskCanvasPinches()
         for surface in answerMaskSurfaces.values {
             surface.onLayout = nil; surface.onActivate = nil; surface.onCommit = nil
             surface.configure(masks: [], revealed: [], crop: .zero, mapping: nil, mode: .inactive,
@@ -17,6 +26,7 @@ extension NativePDF.Coordinator {
         guard !refreshingAnswerMasks else { return }
         refreshingAnswerMasks = true; defer { refreshingAnswerMasks = false }
         guard workspace.answerQuiz.active else {
+            restoreAnswerMaskCanvasPinches()
             for (index, surface) in answerMaskSurfaces {
                 surface.configure(masks: [], revealed: [], crop: .zero, mapping: nil, mode: .inactive,
                     coveredLabel: "", revealedLabel: "", waitingLabel: "")
@@ -38,6 +48,7 @@ extension NativePDF.Coordinator {
     func configureAnswerMaskSurface(on canvas: LassoCanvas) {
         guard workspace.answerQuiz.active, let pdf = workspace.view,
               let page = workspace.document.page(at: canvas.tag) else { return }
+        captureAnswerMaskCanvasPinch(canvas)
         let surface: AnswerMaskSurface
         if let existing = answerMaskSurfaces[canvas.tag] { surface = existing }
         else {
@@ -89,6 +100,9 @@ extension NativePDF.Coordinator {
         canvas.isUserInteractionEnabled = true
         canvas.isRulerActive = false
         canvas.drawingGestureRecognizer.isEnabled = false // last: UIKit tool/ruler setters can re-enable it
+        // The canvas is interactive only to host the independent mask child.
+        // Keep its own scroll-view zoom out of the parent's PDF pinch route.
+        canvas.pinchGestureRecognizer?.isEnabled = false
     }
     func projectAnswerMaskAccessibility() {
         guard let pdf = workspace.view as? ResizingPDFView else { return }

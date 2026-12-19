@@ -103,11 +103,20 @@ final class HighlightSummaryUITests: XCTestCase {
         summary(app); capture("F07-Actual-English-Source-Summary")
         let export = app.buttons["exportHighlightSummary"]
         XCTAssertTrue(export.isEnabled); export.tap()
-        let share = app.descendants(matching: .any).matching(identifier: "highlightSummaryShareSheet").firstMatch
+        // UIActivityViewController hosts its actual actions in a system remote
+        // view. Its own root identifier is not exported to that AX hierarchy.
+        let share = app.otherElements["ActivityListView"]
         XCTAssertTrue(share.waitForExistence(timeout: 10))
         XCTAssertFalse(share.frame.isEmpty); XCTAssertTrue(app.windows.firstMatch.frame.intersects(share.frame))
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in share.buttons.count > 0 }, object: nil)
+        let caption = share.descendants(matching: .any).matching(identifier: "LP.CaptionBar.TopCaption").firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 10)); XCTAssertTrue(caption.label.hasPrefix("Tayya-Highlights-"))
+        XCTAssertTrue(share.navigationBars["UIActivityContentView"].exists)
+        let actions = share.collectionViews["activityCollectionView"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            actions.exists && actions.cells.matching(identifier: "actionGroupCell").count > 0
+        }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed, "Require actual native activity actions, not a placeholder export view")
+        XCTAssertTrue(actions.cells.matching(NSPredicate(format: "identifier == %@ AND label == %@", "actionGroupCell", "Save to Files")).firstMatch.exists)
         capture("F07-Actual-English-Native-PDF-Sharing")
     }
 }

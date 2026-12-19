@@ -1459,6 +1459,10 @@ struct NativePDF: UIViewRepresentable {
         private func activateCurrentCanvas() {
             guard let view = workspace.view, let page = (view as? ResizingPDFView)?.readingPage ?? view.currentPage,
                   let canvas = canvases[workspace.document.index(for: page)], canvas.window != nil else { return }
+            // PDFKit can notify visible-page changes while a sheet lays out.
+            // Keep text input with the visible editor rather than taking it
+            // back for the covered reader. Its native UndoManager stays intact.
+            guard view.window?.rootViewController?.presentedViewController == nil else { return }
             let became = canvas.becomeFirstResponder()
             #if DEBUG
             NativeInkOwnershipTrace.record(became ? 14 : 15)

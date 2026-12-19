@@ -59,15 +59,20 @@ final class HighlightSummaryIndexTests: XCTestCase {
     @MainActor func testUnreadableDrawingIsReportedAndFutureSourceLinksAreNeverOverwritten() async throws {
         let (root, workspace, marker) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
         try PKDrawing(strokes: [marker]).dataRepresentation().write(to: workspace.storage.appendingPathComponent("0.drawing"))
-        let broken = Data("unreadable original drawing".utf8), url = workspace.storage.appendingPathComponent("1.drawing")
-        try broken.write(to: url)
+        let broken = Data("retained original drawing payload".utf8), url = workspace.storage.appendingPathComponent("1.drawing")
+        // The native PKDrawing initializer can recover an empty drawing from
+        // opaque bytes without throwing. Use a genuine filesystem read failure
+        // for this contract, and prove the fixture fails before exercising it.
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let payload = url.appendingPathComponent("retained.bin"); try broken.write(to: payload)
+        XCTAssertThrowsError(try Data(contentsOf: url))
         try FileManager.default.createDirectory(at: workspace.audioFolder, withIntermediateDirectories: true)
         let future = Data("{\"version\":2,\"pages\":[]}".utf8), cache = TextHighlightCache(folder: workspace.audioFolder).url
         try future.write(to: cache)
         let index = HighlightSummaryIndex(workspace: workspace); await index.refresh()
         XCTAssertEqual(index.rows.count, 1); XCTAssertNotNil(index.drawingFailures[2])
         XCTAssertNotNil(index.sourceLinkWarning)
-        XCTAssertEqual(try Data(contentsOf: url), broken); XCTAssertEqual(try Data(contentsOf: cache), future)
+        XCTAssertEqual(try Data(contentsOf: payload), broken); XCTAssertEqual(try Data(contentsOf: cache), future)
     }
     @MainActor func testExplicitRebuildReadsPrimaryFilesEvenWithoutAnInAppInvalidation() async throws {
         let (root, workspace, marker) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
@@ -80,5 +85,25 @@ final class HighlightSummaryIndexTests: XCTestCase {
         await index.refresh(force: true)
         XCTAssertEqual(index.rows.count, 1); XCTAssertNotEqual(index.rows.first?.plan.visualKey, old)
         XCTAssertEqual(try Data(contentsOf: url), changed, "A forced derived-index rebuild must not rewrite primary ink")
+    }
+    @MainActor func testOpaqueNativeEmptyRecoveryNeverRewritesTheOriginalBytesOrInventsADecodeError() async throws {
+        let (root, workspace, _) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let opaque = Data("unreadable original drawing".utf8), url = workspace.storage.appendingPathComponent("0.drawing")
+        try opaque.write(to: url)
+        let nativeRejected: Bool
+        do { _ = try PKDrawing(data: opaque); nativeRejected = false } catch { nativeRejected = true }
+        let index = HighlightSummaryIndex(workspace: workspace); await index.refresh()
+        XCTAssertEqual(index.drawingFailures[1] != nil, nativeRejected, "Report actual native rejection, not a guess about PencilKit's private archive format")
+        XCTAssertEqual(try Data(contentsOf: url), opaque, "Even native empty recovery must never rewrite opaque source data")
+    }
+    @MainActor func testCancelledRefreshDoesNotReadOrRewritePrimaryFiles() async throws {
+        let (root, workspace, marker) = try fixture(); defer { try? FileManager.default.removeItem(at: root) }
+        let url = workspace.storage.appendingPathComponent("0.drawing"), bytes = PKDrawing(strokes: [marker]).dataRepresentation()
+        try bytes.write(to: url)
+        var reads = 0
+        let index = HighlightSummaryIndex(workspace: workspace, readDrawing: { url in reads += 1; return try Data(contentsOf: url) })
+        let task = Task { await index.refresh() }; task.cancel(); await task.value
+        XCTAssertEqual(reads, 0); XCTAssertFalse(index.loading)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
     }
 }

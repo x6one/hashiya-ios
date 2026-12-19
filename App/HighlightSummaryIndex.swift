@@ -54,7 +54,7 @@ struct HighlightCalibrationInput {
         try store.rename(color, to: name); colorNames = try store.read(); catalogWarning = nil
     }
     func refresh(force: Bool = false) async {
-        guard let workspace else { return }
+        guard !Task.isCancelled, let workspace else { return }
         generation += 1; let request = generation, document = workspace.document, count = document.pageCount
         loading = true; drawingFailures = [:]; sourceLinkWarning = nil; catalogWarning = nil
         defer { if generation == request { loading = false } }
@@ -64,7 +64,7 @@ struct HighlightCalibrationInput {
         do {
             guard let ids = try AudioPageIdentityStore(folder: workspace.audioFolder).identities(pageCount: count, create: true) else { throw Failure.unavailablePage }
             let retained = Set(ids)
-            entries = entries.filter { retained.contains($0.key) }
+            var updated = entries.filter { retained.contains($0.key) }
             var links: [UUID: TextHighlightPageCache] = [:]
             do { links = Dictionary(uniqueKeysWithValues: try TextHighlightCache(folder: workspace.audioFolder).read().map { ($0.pageID, $0) }) }
             catch { sourceLinkWarning = error.localizedDescription }
@@ -78,21 +78,21 @@ struct HighlightCalibrationInput {
                 return index
             }.sorted()
             let storedIDs = Set(indices.map { ids[$0] })
-            entries = entries.filter { storedIDs.contains($0.key) }
+            updated = updated.filter { storedIDs.contains($0.key) }
             // A trusted word on a later page can calibrate earlier legacy
             // pages with identical native geometry. Only those entries need
             // the second pass, not the rest of the book.
             for pass in 0..<2 {
                 for ordinal in indices {
-                    guard generation == request, workspace.document === document, document.pageCount == count else { return }
+                    guard !Task.isCancelled, generation == request, workspace.document === document, document.pageCount == count else { return }
                     let id = ids[ordinal]
                     guard let page = document.page(at: ordinal) else { continue }
                     do {
                         let geometry = try geometryKey(page), token = workspace.thumbnails.imageKey(page: ordinal + 1)
                         let key = try mappingKey(calibrations[geometry])
-                        if (!force || pass > 0), let old = entries[id], old.token == token, old.geometry == geometry, old.mappingKey == key { continue }
+                        if (!force || pass > 0), let old = updated[id], old.token == token, old.geometry == geometry, old.mappingKey == key { continue }
                         let data = try await readDrawing(workspace.storage.appendingPathComponent("\(ordinal).drawing"))
-                        guard generation == request, workspace.document === document, document.pageCount == count else { return }
+                        guard !Task.isCancelled, generation == request, workspace.document === document, document.pageCount == count else { return }
                         let entry = try autoreleasepool { () throws -> Entry in
                             if calibrations[geometry] == nil, let cache = links[id], cache.drawingDigest == PDFTextHighlighter.digest(data),
                                cache.sourceDigest == (try PDFTextHighlighter.sourceDigest(page)), let word = cache.links.first {
@@ -113,13 +113,15 @@ struct HighlightCalibrationInput {
                                 HighlightSummaryRow(pageID: id, plan: $0, drawingDigest: snapshot.drawingDigest, mapping: mapping)
                             })
                         }
-                        entries[id] = entry
-                    } catch { entries.removeValue(forKey: id); drawingFailures[ordinal + 1] = error.localizedDescription }
+                        updated[id] = entry
+                    } catch is CancellationError { return }
+                    catch { updated.removeValue(forKey: id); drawingFailures[ordinal + 1] = error.localizedDescription }
                     await Task.yield()
                 }
-                if pass == 0 && !entries.values.contains(where: { $0.mappingKey == "uncalibrated" && calibrations[$0.geometry] != nil }) { break }
+                if pass == 0 && !updated.values.contains(where: { $0.mappingKey == "uncalibrated" && calibrations[$0.geometry] != nil }) { break }
             }
-            guard generation == request, workspace.document === document, document.pageCount == count else { return }
+            guard !Task.isCancelled, generation == request, workspace.document === document, document.pageCount == count else { return }
+            entries = updated
             rows = ids.flatMap { entries[$0]?.rows ?? [] }
         } catch { rows = []; drawingFailures[0] = error.localizedDescription }
     }
@@ -138,6 +140,7 @@ struct HighlightCalibrationInput {
               let current = rows.first(where: { $0.id == row.id && $0.plan.visualKey == row.plan.visualKey }) else { throw Failure.staleSnapshot }
         let document = workspace.document
         let data = try await readDrawing(workspace.storage.appendingPathComponent("\(number - 1).drawing"))
+        try Task.checkCancellation()
         guard workspace.document === document, PDFTextHighlighter.digest(data) == current.drawingDigest,
               entries[row.pageID]?.token == workspace.thumbnails.imageKey(page: number) else { throw Failure.staleSnapshot }
         return try HighlightCalibrationInput(page: page, drawing: PKDrawing(data: data), sourceDigest: PDFTextHighlighter.sourceDigest(page))
@@ -151,6 +154,7 @@ struct HighlightCalibrationInput {
         if let image = images.object(forKey: row.plan.visualKey as NSString) { return image }
         let document = workspace.document
         let data = try await readDrawing(workspace.storage.appendingPathComponent("\(number - 1).drawing"))
+        try Task.checkCancellation()
         guard workspace.document === document, entries[row.pageID]?.token == workspace.thumbnails.imageKey(page: number),
               PDFTextHighlighter.digest(data) == current.drawingDigest,
               rows.contains(where: { $0.id == row.id && $0.plan.visualKey == row.plan.visualKey }) else { throw Failure.staleSnapshot }

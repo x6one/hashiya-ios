@@ -61,6 +61,13 @@ struct PageText: Codable, Identifiable {
     var onTextTapped: ((UUID) -> Void)?
     private(set) var texts: [PageText] = []
     private var loadedThumbnails: DocumentThumbnailStore?
+    private var loadedHighlightSummary: HighlightSummaryIndex?
+    var highlightSummary: HighlightSummaryIndex {
+        if let loadedHighlightSummary { return loadedHighlightSummary }
+        let index = HighlightSummaryIndex(workspace: self)
+        loadedHighlightSummary = index
+        return index
+    }
     var thumbnails: DocumentThumbnailStore {
         if let loadedThumbnails { return loadedThumbnails }
         let store = DocumentThumbnailStore(document: document, inkFolder: storage)
@@ -358,6 +365,8 @@ struct DocumentScreen: View {
     @State private var manualFocus: Bool?
     @ObservedObject private var studyToolbar = StudyToolbarSettings.shared
     @State private var showStudySettings = false
+    @State private var showHighlightSummary = false
+    @State private var pendingHighlightPage: UUID?
     @State private var laserEnabled = false
     @State private var editingTarget: TayyaEditingTarget = .document
     @StateObject private var notesCanvasControl = MarginCanvasControl()
@@ -644,6 +653,9 @@ struct DocumentScreen: View {
                 Button(TayyaLocalized(laserEnabled ? "إنهاء مؤشر الليزر" : "مؤشر ليزر مؤقت"), systemImage: "laser.burst") {
                     laserEnabled.toggle()
                 }.accessibilityIdentifier("studyLaserToggle").accessibilityValue(laserEnabled ? "on" : "off")
+                Button(TayyaLocalized("ملخص التظليلات"), systemImage: "highlighter") {
+                    pageFocused = false; showHighlightSummary = true
+                }.accessibilityIdentifier("highlightSummary")
             }.accessibilityIdentifier("studyToolsMenu")
             Section("الملاحظات") {
                 Button("تقسيم المستند والملاحظات", systemImage: "rectangle.split.2x1", action: toggleNotesSplit)
@@ -739,6 +751,10 @@ struct DocumentScreen: View {
     }
     private var documentSheets: some View {
         documentPresentation
+            .sheet(isPresented: $showHighlightSummary, onDismiss: openPendingHighlightSource) {
+                HighlightSummaryScreen(index: workspace.highlightSummary, thumbnails: workspace.thumbnails, documentTitle: note.title,
+                    cardsURL: cardsURL, jump: { pageID in pendingHighlightPage = pageID; showHighlightSummary = false })
+            }
             .sheet(isPresented: $showStudySettings) { StudyToolbarSettingsScreen(settings: studyToolbar) }
             .sheet(isPresented: $showPaperPicker) { WritingPaperPicker(add: workspace.appendPaper) }
             .sheet(isPresented: $showDocumentPages, onDismiss: {
@@ -771,6 +787,16 @@ struct DocumentScreen: View {
                 if let url = workspace.exported { ShareDocument(url: url) }
             }
 
+    }
+    private func openPendingHighlightSource() {
+        guard let pageID = pendingHighlightPage else { return }
+        pendingHighlightPage = nil
+        do {
+            guard let ids = try AudioPageIdentityStore(folder: workspace.audioFolder).identities(pageCount: workspace.document.pageCount),
+                  let ordinal = ids.firstIndex(of: pageID) else { throw PageRemovalError.invalid }
+            notesExpanded = false; splitNotes = false; editingTarget = .document; pageFocused = false
+            workspace.jump(ordinal + 1)
+        } catch { workspace.error = TayyaLocalized("صفحة المصدر غير متاحة.") }
     }
     private var cardsURL: URL { root.appendingPathComponent(note.id.uuidString + "-cards.json") }
     private func notesPane(expanded: Bool, forced: Bool, presented: Bool) -> some View {
@@ -915,7 +941,12 @@ struct TextEditorSheet: View {
 }
 struct ShareDocument: UIViewControllerRepresentable {
     let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
+    var identifier: String? = nil
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        if let identifier { controller.view.accessibilityIdentifier = identifier }
+        return controller
+    }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 final class ResizingPDFView: PDFView {

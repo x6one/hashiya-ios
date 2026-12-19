@@ -96,6 +96,12 @@ final class StudyToolbarUITests: XCTestCase {
         XCTAssertEqual(app.buttons["inkWidth"].value as? String, width)
         revealInk("inkUndo", in: app).tap(); count(app.buttons["inkTool"], equals: originalCount)
         revealInk("inkRedo", in: app).tap(); count(app.buttons["inkTool"], equals: originalCount + 1)
+        // A live contact after leaving the pointer proves native input was
+        // restored as well as its toolbar state and existing undo history.
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.63)).press(forDuration: 0.1,
+            thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.63)))
+        count(app.buttons["inkTool"], equals: originalCount + 2)
+        revealInk("inkUndo", in: app).tap(); count(app.buttons["inkTool"], equals: originalCount + 1)
     }
     func testSubjectSelectionSurvivesRelaunchAndDefaultPensRemainAvailable() {
         let app = open(); settings(app)

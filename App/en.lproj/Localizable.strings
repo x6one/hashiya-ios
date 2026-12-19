@@ -338,3 +338,27 @@
 "إعدادات أدوات الدراسة" = "Study tool settings";
 "إنهاء مؤشر الليزر" = "End laser pointer";
 "يعكس توزيع الأدوات دون تغيير اتجاه النص." = "Mirrors tool placement without changing text direction.";
+
+/* Highlight summary */
+"التظليلات" = "Highlights";
+"قراءة التظليلات الفعلية…" = "Reading saved highlights…";
+"تعذّر قراءة بعض ملفات الرسم. التصدير متوقف حتى استعادة قراءتها." = "Some drawing files could not be read. Export is paused until they can be read.";
+"روابط النص غير متاحة لبعض التظليلات. نستخدم المصدر البصري دون تغيير بياناته." = "Some text links are unavailable. Source previews are used without changing saved data.";
+"تعذّر قراءة أسماء الألوان. بقي الملف المحفوظ دون تغيير." = "Color names could not be read. The saved file was kept unchanged.";
+"لا توجد تظليلات بعد" = "No highlights yet";
+"استخدم قلم التظليل على المستند. الأقلام الملونة العادية لا تُضاف إلى هذا الملخص." = "Use the highlighter on the document. Regular colored pens are not included in this summary.";
+"إعادة تسمية اللون" = "Rename color";
+"ملخص التظليلات" = "Highlights summary";
+"تصدير ملخص PDF" = "Export highlights PDF";
+"إعادة بناء الملخص" = "Rebuild summary";
+"خيارات الملخص" = "Summary options";
+"اسم تصنيف اللون" = "Color category name";
+"صفحة المصدر غير متاحة." = "The source page is unavailable.";
+"ما الفكرة الأساسية؟" = "What is the key idea?";
+"تجهيز ملخص PDF…" = "Preparing highlights PDF…";
+"تجهيز محاذاة المقتطف من المصدر الفعلي." = "Aligning the excerpt with its actual source.";
+"تعذّر تجهيز الملخص." = "The summary could not be prepared.";
+"مقتطف بصري من المصدر" = "Visual source excerpt";
+"انتقل للصفحة" = "Go to page";
+"إنشاء بطاقة" = "Create flashcard";
+"صفحة" = "Page";

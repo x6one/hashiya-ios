@@ -1,0 +1,67 @@
+import XCTest
+import SwiftUI
+import PDFKit
+import PencilKit
+@testable import Hashiya
+
+final class DocumentModalResponderTests: XCTestCase {
+    @MainActor func testReaderPageNotificationsCannotStealPresentedTextInputOrDiscardItsInkUndo() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = LibraryStore(root: root, seedDemo: false)
+        let workspace = PDFWorkspace(note: try library.installDemonstration(), root: root)
+        workspace.tool = .ink
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }, window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        let host = UIHostingController(rootView: NativePDF(workspace: workspace))
+        window.rootViewController = host; window.makeKeyAndVisible(); window.layoutIfNeeded(); host.view.layoutIfNeeded()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let mounted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let owner = workspace.view?.pageOverlayViewProvider as? NativePDF.Coordinator else { return false }
+            return owner.canvases[0]?.window === window
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [mounted], timeout: 3), .completed)
+        let pdf = try XCTUnwrap(workspace.view), owner = try XCTUnwrap(pdf.pageOverlayViewProvider as? NativePDF.Coordinator)
+        let canvas = try XCTUnwrap(owner.canvases[0])
+        XCTAssertTrue(canvas.becomeFirstResponder())
+        let undo = try XCTUnwrap(canvas.undoManager), groups = undo.groupsByEvent
+        undo.removeAllActions(); undo.groupsByEvent = false
+        defer { undo.removeAllActions(); undo.groupsByEvent = groups }
+        let stroke = try XCTUnwrap(InkStrokeEditing.line(from: CGPoint(x: 30, y: 100), to: CGPoint(x: 150, y: 100),
+            ink: PKInk(.pen, color: .black), width: 3, creationDate: Date(timeIntervalSince1970: 10)))
+        canvas.precisionInk.pasteDrawing(PKDrawing(strokes: [stroke]))
+        XCTAssertEqual(canvas.drawing.strokes.count, 1); XCTAssertTrue(undo.canUndo)
+        let selected = pdf.currentPage, scale = pdf.scaleFactor
+        for useAlert in [true, false] {
+            let controller: UIViewController, input: UIView
+            if useAlert {
+                let alert = UIAlertController(title: "Rename", message: nil, preferredStyle: .alert)
+                alert.addTextField(); alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                controller = alert; input = try XCTUnwrap(alert.textFields?.first)
+            } else {
+                controller = UIViewController(); controller.view.backgroundColor = .white
+                let text = UITextView(frame: CGRect(x: 20, y: 80, width: 240, height: 140))
+                controller.view.addSubview(text); input = text
+            }
+            let presented = expectation(description: "Actual presented native text editor")
+            host.present(controller, animated: false) { presented.fulfill() }
+            XCTAssertEqual(XCTWaiter.wait(for: [presented], timeout: 3), .completed)
+            XCTAssertTrue(input.becomeFirstResponder()); XCTAssertTrue(input.isFirstResponder)
+            // The production observer can run during the underlying PDF's
+            // sheet-induced layout. Text input must retain responder ownership.
+            NotificationCenter.default.post(name: .PDFViewVisiblePagesChanged, object: pdf)
+            XCTAssertTrue(input.isFirstResponder, "A visible editor, not the covered document canvas, owns text input")
+            XCTAssertFalse(canvas.isFirstResponder)
+            XCTAssertTrue(canvas.undoManager === undo); XCTAssertTrue(undo.canUndo)
+            XCTAssertTrue(pdf.currentPage === selected); XCTAssertEqual(pdf.scaleFactor, scale)
+            let dismissed = expectation(description: "Native editor dismissal")
+            controller.dismiss(animated: false) { dismissed.fulfill() }
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 3), .completed)
+        }
+        NotificationCenter.default.post(name: .PDFViewVisiblePagesChanged, object: pdf)
+        XCTAssertTrue(canvas.isFirstResponder)
+        undo.undo(); XCTAssertEqual(canvas.drawing.strokes.count, 0)
+        undo.redo(); XCTAssertEqual(canvas.drawing.strokes.count, 1)
+    }
+}

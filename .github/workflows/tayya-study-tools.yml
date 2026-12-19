@@ -50,15 +50,15 @@ jobs:
               with open(os.environ['GITHUB_ENV'],'a') as out: out.write(family.upper()+'_SIMULATOR_ID='+selected[family]['udid']+'\n')
           with open('study-devices.json','w') as out: json.dump({'sha':os.environ['GITHUB_SHA'],'devices':selected},out)
           PYTHONSIM
-      - name: Actual highlight summary, cards and PDF integration on iPhone
+      - name: Native document modal responder regression on iPhone
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/HighlightSummaryIndexTests -only-testing:HashiyaTests/HighlightSummaryPDFTests -only-testing:HashiyaUITests/HighlightSummaryUITests -only-testing:HashiyaUITests/StudyToolbarUITests/testRealLaserCannotCreateInkOrConsumeUndoAndRestoresOriginalPen 2>&1 | tee study-iPhone.log
-      - name: Actual highlight summary, cards and PDF integration on iPad
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPHONE_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPhone.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/DocumentModalResponderTests 2>&1 | tee study-iPhone.log
+      - name: Native document modal responder regression on iPad
         if: ${{ !cancelled() && steps.devices.outcome == 'success' && steps.verify.outcome == 'success' }}
         run: |
           set -o pipefail
-          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPad.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/HighlightSummaryIndexTests -only-testing:HashiyaTests/HighlightSummaryPDFTests -only-testing:HashiyaUITests/HighlightSummaryUITests -only-testing:HashiyaUITests/StudyToolbarUITests/testRealLaserCannotCreateInkOrConsumeUndoAndRestoresOriginalPen 2>&1 | tee study-iPad.log
+          xcodebuild test -project Hashiya.xcodeproj -scheme Hashiya -destination "platform=iOS Simulator,id=$IPAD_SIMULATOR_ID" -derivedDataPath StudyBuild -resultBundlePath StudyResults-iPad.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:HashiyaTests/DocumentModalResponderTests 2>&1 | tee study-iPad.log
       - name: Preserve separate native summaries and original screenshots
         if: always()
         run: |
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Tayya-study-highlight-summary-integration-both-devices
+          name: Tayya-study-document-modal-responder-red-both-devices
           path: |
             study-devices.json
             study-*.log

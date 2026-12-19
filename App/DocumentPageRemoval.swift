@@ -227,7 +227,8 @@ struct DocumentPageList: View {
                     ForEach(1...max(1, workspace.document.pageCount), id: \.self) { number in
                         VStack(spacing: TayyaMetrics.unit) {
                             Button { workspace.jump(number); dismiss() } label: {
-                                DocumentPageThumbnail(number: number, selected: workspace.page == number, store: workspace.thumbnails)
+                                DocumentPageThumbnail(number: number, selected: workspace.page == number,
+                                    concealsContent: workspace.answerQuiz.active, store: workspace.thumbnails)
                             }.buttonStyle(.plain)
                                 .accessibilityLabel(String(format: TayyaLocalized("صفحة %d"), number))
                                 .accessibilityIdentifier("openDocumentPage-\(number)")

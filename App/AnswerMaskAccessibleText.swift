@@ -27,7 +27,11 @@ import Foundation
             }
             if !result.isEmpty { pieces.append(result) }
         }
-        for annotation in page.annotations where annotation.shouldDisplay && annotation.type == PDFAnnotationSubtype.freeText.rawValue {
+        // PDFAnnotation.type is the bare PDF name, whereas the public subtype
+        // enum uses a leading slash. Compare the two APIs in the same form.
+        let rawType = PDFAnnotationSubtype.freeText.rawValue
+        let textType = rawType.hasPrefix("/") ? String(rawType.dropFirst()) : rawType
+        for annotation in page.annotations where annotation.shouldDisplay && annotation.type == textType {
             guard visible(annotation.bounds), let value = annotation.contents?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !value.isEmpty, !pieces.contains(value) else { continue }
             pieces.append(value)

@@ -29,6 +29,7 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertTrue(submenu.waitForExistence(timeout: 5)); XCTAssertTrue(submenu.isHittable)
         XCTAssertTrue(app.windows.firstMatch.frame.contains(submenu.frame))
         submenu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        revealMenuItem("answerQuiz", in: app, siblings: ["studyToolbarSettings", "studyLaserToggle", "highlightSummary"])
         tapCompletedNativeMenuItem(app.buttons["answerQuiz"])
         XCTAssertTrue(app.buttons["addAnswerMask"].waitForExistence(timeout: 5))
     }
@@ -53,7 +54,49 @@ final class AnswerMaskUITests: XCTestCase {
         return false
     }
     private func action(_ name: String, _ app: XCUIApplication) {
-        app.buttons["answerMaskActions"].tap(); tapCompletedNativeMenuItem(app.buttons[name])
+        app.buttons["answerMaskActions"].tap()
+        revealMenuItem(name, in: app, siblings: ["gradeAnswerMask-known", "gradeAnswerMask-review", "gradeAnswerMask-unknown", "editAnswerMask", "duplicateAnswerMask", "deleteAnswerMask"])
+        tapCompletedNativeMenuItem(app.buttons[name])
+    }
+    private func revealMenuItem(_ identifier: String, in app: XCUIApplication, siblings: [String]) {
+        // At largest Dynamic Type the fourth submenu row is below the native
+        // list's clipping rectangle even on iPad. A window-contained AX frame
+        // alone allowed a tap BELOW the popover, dismissing it without action.
+        let identifiers = siblings + [identifier]
+        let nativeLists = app.collectionViews.allElementsBoundByIndex + app.tables.allElementsBoundByIndex + app.scrollViews.allElementsBoundByIndex
+        let viewport = nativeLists.first { list in
+            list.buttons.matching(NSPredicate(format: "identifier IN %@", identifiers)).count > 0
+        }
+        let item = app.buttons[identifier]
+        for _ in 0..<4 {
+            if let row = try? item.snapshot(), row.isEnabled, !row.frame.isEmpty,
+               app.windows.firstMatch.frame.contains(row.frame), viewport.map({ $0.frame.contains(row.frame) }) ?? item.isHittable {
+                return
+            }
+            guard let viewport else {
+                XCTFail("Require the actual native menu scroll viewport before touching a clipped row"); return
+            }
+            if item.exists && item.frame.minY < viewport.frame.minY { viewport.swipeDown() }
+            else { viewport.swipeUp() }
+        }
+        XCTFail("The complete native menu action must be inside its own viewport")
+    }
+    private func reopenDocument(_ app: XCUIApplication) {
+        let document = app.buttons["openNotebook-Tayya Study"]
+        XCTAssertTrue(document.waitForExistence(timeout: 10))
+        let scroll = app.scrollViews.containing(.button, identifier: "openNotebook-Tayya Study").firstMatch
+        XCTAssertTrue(scroll.exists)
+        func visible() -> Bool {
+            let top = app.navigationBars.firstMatch.frame.maxY, bottom = app.buttons["libraryHome"].frame.minY
+            return document.isHittable && document.frame.minY >= top && document.frame.maxY <= bottom
+        }
+        for _ in 0..<4 {
+            if visible() { break }
+            if document.frame.minY < app.navigationBars.firstMatch.frame.maxY { scroll.swipeDown() }
+            else { scroll.swipeUp() }
+        }
+        XCTAssertTrue(visible(), "The card's center was below the fixed library tab bar; reveal the actual whole card before tapping")
+        document.tap()
     }
     private func inkAction(_ name: String, _ app: XCUIApplication) {
         let item = app.buttons[name]
@@ -84,12 +127,16 @@ final class AnswerMaskUITests: XCTestCase {
         capture("F08-English-Actual-Source-Revealed")
         action("gradeAnswerMask-known", app)
         XCTAssertFalse(sourceIsSpoken(app)); count(app.staticTexts["answerMaskCount"], 1)
+        app.buttons["nextDocumentPage"].tap(); count(app.textFields["pageNumber"], 2)
         app.buttons["answerMaskResults"].tap()
         let history = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "answerMaskHistory-")).firstMatch
         XCTAssertTrue(history.waitForExistence(timeout: 5)); history.tap()
         XCTAssertTrue(app.staticTexts["I know it: 1"].exists, "The actual persisted attempt must contribute to the displayed result")
         capture("F08-English-Real-Saved-Grading-History")
-        app.buttons["closeAnswerMaskResults"].tap(); waitForNativeDismissal(of: app.buttons["closeAnswerMaskResults"])
+        let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "openAnswerMaskSource-")).firstMatch
+        XCTAssertTrue(source.isHittable); source.tap()
+        waitForNativeDismissal(of: app.buttons["closeAnswerMaskResults"])
+        count(app.textFields["pageNumber"], 1); XCTAssertFalse(sourceIsSpoken(app), "A source jump must not automatically reveal the answer")
         app.buttons["endAnswerQuiz"].tap()
         XCTAssertEqual(canvas.frame, frame); XCTAssertEqual(app.textFields["pageNumber"].value as? String, page)
         count(app.buttons["inkTool"], 1)
@@ -100,8 +147,7 @@ final class AnswerMaskUITests: XCTestCase {
         inkAction("inkRedo", app); count(app.buttons["inkTool"], 2)
         capture("F08-Actual-New-Contact-And-Original-Undo-After-Quiz")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        let document = app.buttons["openNotebook-Tayya Study"]
-        XCTAssertTrue(document.waitForExistence(timeout: 10)); document.tap()
+        reopenDocument(app)
         XCTAssertTrue(app.buttons["inkTool"].waitForExistence(timeout: 10)); quiz(app)
         count(app.staticTexts["answerMaskCount"], 1); XCTAssertFalse(sourceIsSpoken(app))
         XCTAssertTrue(mask(app).exists)
@@ -138,7 +184,15 @@ final class AnswerMaskUITests: XCTestCase {
     }
     func testActualMaskRecalibratesAfterZoomSplitResizeAndRotationWithoutMovingToAnotherPage() {
         let app = open(english: false)
+        let sidebar = app.buttons["togglePageSidebar"].exists
+        if sidebar { XCTAssertTrue(app.images["pagePreview-1"].waitForExistence(timeout: 10)) }
         quiz(app); create(app)
+        if !sidebar { app.buttons["documentPages"].tap() }
+        XCTAssertTrue(app.images["concealedPagePreview-1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.images["pagePreview-1"].exists, "A covered answer must not remain visible in an original page preview")
+        if !sidebar {
+            app.buttons["openDocumentPage-1"].tap(); waitForNativeDismissal(of: app.buttons["openDocumentPage-1"])
+        }
         app.buttons["workspaceActions"].tap(); tapCompletedNativeMenuItem(app.buttons["splitDocumentNotes"])
         let divider = app.descendants(matching: .any)["splitDivider"].firstMatch
         XCTAssertTrue(divider.waitForExistence(timeout: 5))
@@ -155,7 +209,11 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 10), .completed)
         XCTAssertTrue(mask(app).exists); XCTAssertFalse(sourceIsSpoken(app))
         XCTAssertEqual(app.textFields["pageNumber"].value as? String, "1")
+        let beforeZoom = mask(app).frame.width
         app.otherElements["pdfCanvas"].pinch(withScale: 1.3, velocity: 1)
+        let zoomed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.mask(app).frame.width > beforeZoom * 1.05 }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [zoomed], timeout: 10), .completed,
+                       "The actual mask geometry must prove the native PDF really zoomed, not merely accept a gesture command")
         XCTAssertTrue(mask(app).exists); XCTAssertFalse(sourceIsSpoken(app))
         capture("F08-Arabic-Dark-Actual-Landscape-Zoomed-Notes-Split")
         app.buttons["fitDocumentPage"].tap()
@@ -163,5 +221,9 @@ final class AnswerMaskUITests: XCTestCase {
         XCTAssertTrue((covered.value as? String)?.contains("MASKANSWER42") == true,
                       "The transformed mask must still reveal its actual original answer")
         XCTAssertEqual(app.textFields["pageNumber"].value as? String, "1")
+        app.buttons["endAnswerQuiz"].tap()
+        if !sidebar { app.buttons["documentPages"].tap() }
+        XCTAssertTrue(app.images["pagePreview-1"].waitForExistence(timeout: 10), "Ordinary previews must return without modifying their cache or original PDF")
+        XCTAssertFalse(app.images["concealedPagePreview-1"].exists)
     }
 }

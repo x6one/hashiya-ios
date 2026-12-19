@@ -391,3 +391,4 @@
 "تعذّر قراءة أقنعة الاختبار. بقيت البيانات المحفوظة دون تغيير." = "Could not read quiz masks. Saved data is unchanged.";
 "تعذّر تحديث أقنعة الاختبار. لم تتغير ملفات PDF أو القلم الأصلية." = "Could not update quiz masks. Original PDF and ink files are unchanged.";
 "نص الصفحة المتاح" = "Visible page text";
+"معاينة الصفحة مخفية أثناء الاختبار" = "Page preview hidden during quiz";

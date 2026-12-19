@@ -204,6 +204,7 @@ private final class DocumentThumbnailRenderer: @unchecked Sendable {
 struct DocumentPageThumbnail: View {
     let number: Int
     var selected = false
+    var concealsContent = false
     @ObservedObject var store: DocumentThumbnailStore
     @State private var image: UIImage?
     @State private var failed = false
@@ -211,7 +212,12 @@ struct DocumentPageThumbnail: View {
         VStack(spacing: TayyaMetrics.compact) {
             ZStack {
                 Color.white
-                if let image {
+                if concealsContent {
+                    Image(systemName: "eye.slash").font(.title3)
+                        .foregroundStyle(TayyaTheme.brandInk.opacity(0.45))
+                        .accessibilityLabel(TayyaLocalized("معاينة الصفحة مخفية أثناء الاختبار"))
+                        .accessibilityIdentifier("concealedPagePreview-\(number)").accessibilityValue("concealed")
+                } else if let image {
                     Image(uiImage: image).resizable().scaledToFit()
                         .accessibilityLabel(String(format: TayyaLocalized("معاينة الصفحة %d"), number))
                         .accessibilityIdentifier("pagePreview-\(number)").accessibilityValue("rendered")
@@ -252,7 +258,8 @@ struct DocumentPageSidebar: View {
                 LazyVStack(spacing: TayyaMetrics.spacing) {
                     ForEach(1...max(1, thumbnails.pageCount), id: \.self) { number in
                         Button { workspace.jump(number) } label: {
-                            DocumentPageThumbnail(number: number, selected: workspace.page == number, store: thumbnails)
+                            DocumentPageThumbnail(number: number, selected: workspace.page == number,
+                                concealsContent: workspace.answerQuiz.active, store: thumbnails)
                         }.buttonStyle(.plain).id(number)
                             .accessibilityLabel(String(format: TayyaLocalized("صفحة %d"), number))
                             .accessibilityIdentifier("sidebarPage-\(number)")

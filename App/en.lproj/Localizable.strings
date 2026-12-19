@@ -362,3 +362,32 @@
 "انتقل للصفحة" = "Go to page";
 "إنشاء بطاقة" = "Create flashcard";
 "صفحة" = "Page";
+
+/* Independent answer masks */
+"اختبر نفسك" = "Test yourself";
+"إنهاء الاختبار" = "End quiz";
+"إضافة قناع" = "Add mask";
+"إضافة قناع جديد" = "Add a new mask";
+"ارسم مستطيلاً فوق الإجابة" = "Draw a rectangle over the answer";
+"إخفاء الإجابات" = "Hide answers";
+"قيّم الإجابة" = "Grade your answer";
+"أحتاج مراجعة" = "Needs review";
+"ما عرفتها" = "I did not know it";
+"تعديل القناع" = "Redraw mask";
+"تكرار القناع" = "Duplicate mask";
+"حذف القناع" = "Delete mask";
+"حذف القناع؟" = "Delete this mask?";
+"تقييم القناع وإجراءاته" = "Grade and manage mask";
+"أقنعة المستند" = "Document masks";
+"نتائج الاختبار" = "Quiz results";
+"يُحذف القناع ونتائجه فقط. يبقى المستند والرسم دون تغيير." = "Only the mask and its results are deleted. Your document and ink stay unchanged.";
+"أقنعة للمراجعة فقط؛ لا تظهر في PDF المصدّر." = "Study masks are not included in exported PDFs.";
+"يعرض السجل آخر 64 محاولة لكل قناع." = "History shows the latest 64 attempts for each mask.";
+"أضف قناعاً فوق إجابة، ثم اكشفها وقيّمها." = "Cover an answer with a mask, then reveal and grade it.";
+"المحاولات الأخيرة" = "Recent attempts";
+"إجابة مغطاة" = "Covered answer";
+"إجابة مكشوفة" = "Revealed answer";
+"تجهيز منطقة الاختبار…" = "Preparing quiz area…";
+"تعذّر قراءة أقنعة الاختبار. بقيت البيانات المحفوظة دون تغيير." = "Could not read quiz masks. Saved data is unchanged.";
+"تعذّر تحديث أقنعة الاختبار. لم تتغير ملفات PDF أو القلم الأصلية." = "Could not update quiz masks. Original PDF and ink files are unchanged.";
+"نص الصفحة المتاح" = "Visible page text";

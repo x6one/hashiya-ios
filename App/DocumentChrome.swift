@@ -29,6 +29,7 @@ struct DocumentChrome: View {
     }
     private var tool: PDFWorkspace.Tool {
         if editsNotes { return editor.handwriting ? (editor.brush == .selection ? .lasso : .ink) : .text }
+        if workspace.answerQuiz.active { return .read }
         return selectingPDFText ? .lasso : workspace.tool
     }
 
@@ -89,6 +90,9 @@ struct DocumentChrome: View {
     #endif
 
     @ViewBuilder private var contextualRail: some View {
+        if workspace.answerQuiz.active && !editsNotes {
+            AnswerMaskToolbar(workspace: workspace)
+        } else {
         switch tool {
         case .ink:
             if editsNotes {
@@ -141,6 +145,7 @@ struct DocumentChrome: View {
             WorkspaceToolHint(text: "اختر أداة للكتابة أو واصل القراءة")
                 .padding(.horizontal, TayyaMetrics.inset)
         }
+        }
     }
 
     @ViewBuilder private func coreTool(_ item: StudyCoreTool) -> some View {
@@ -148,20 +153,24 @@ struct DocumentChrome: View {
         case .pen:
             coreButton("قلم", symbol: "pencil.tip", selected: tool == .ink) {
                 dismissPageKeyboard(); selectingPDFText = false
+                let leavingQuiz = workspace.answerQuiz.active && !editsNotes
+                if leavingQuiz { workspace.endAnswerQuiz() }
                 if editsNotes {
                     editor.handwriting = true; editor.drawing = true
                     if editor.brush == .selection { editor.brush = lastNotesBrush }
-                } else { workspace.tool = workspace.tool == .ink ? .read : .ink }
+                } else { workspace.tool = leavingQuiz ? .ink : (workspace.tool == .ink ? .read : .ink) }
             }.accessibilityIdentifier("inkTool").accessibilityValue(String(workspace.inkStrokeCount))
         case .text:
             coreButton("نص", symbol: "textformat", selected: tool == .text) {
                 dismissPageKeyboard(); selectingPDFText = false
+                if !editsNotes && workspace.answerQuiz.active { workspace.endAnswerQuiz() }
                 if editsNotes { editor.handwriting = false }
                 else { workspace.tool = .text }
             }.accessibilityIdentifier("textTool")
         case .selection:
             coreButton("تحديد", symbol: "lasso", selected: tool == .lasso) {
                 dismissPageKeyboard(); selectingPDFText = false
+                if !editsNotes && workspace.answerQuiz.active { workspace.endAnswerQuiz() }
                 if editsNotes {
                     if editor.brush != .selection { lastNotesBrush = editor.brush }
                     editor.handwriting = true; editor.drawing = true; editor.brush = .selection

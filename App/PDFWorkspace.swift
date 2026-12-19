@@ -42,7 +42,8 @@ struct PageText: Codable, Identifiable {
     @Published var inkGeometry: InkGeometryMode = .freehand
     @Published var inkRuler = false
     @Published var selectionAllowsGeometry = false
-    @Published var page = 1
+    @Published var page = 1 { didSet { if page != oldValue { answerQuizPageChanged() } } }
+    @Published var answerQuiz = AnswerMaskQuizState()
     @Published var inkStrokeCount = 0
     @Published var editing: PageText?
     @Published var error: String?
@@ -432,8 +433,8 @@ struct DocumentScreen: View {
             .alert("تعذّر إكمال العملية", isPresented: Binding(get: { workspace.error != nil }, set: { if !$0 { workspace.error = nil } })) { Button("حسناً") { workspace.error = nil } } message: { Text(workspace.error ?? "") }
     }
     private var focused: Bool {
-        manualFocus ?? ((verticalClass == .compact && typeSize >= .accessibility3)
-            || (studyToolbar.layout.hidesWhileReading && workspace.tool == .read && !splitNotes && !notesExpanded))
+        manualFocus ?? (!workspace.answerQuiz.active && ((verticalClass == .compact && typeSize >= .accessibility3)
+            || (studyToolbar.layout.hidesWhileReading && workspace.tool == .read && !splitNotes && !notesExpanded)))
     }
     private var documentContent: some View {
         VStack(spacing: 0) {
@@ -656,6 +657,15 @@ struct DocumentScreen: View {
                 Button(TayyaLocalized("ملخص التظليلات"), systemImage: "highlighter") {
                     pageFocused = false; showHighlightSummary = true
                 }.accessibilityIdentifier("highlightSummary")
+                Button(TayyaLocalized(workspace.answerQuiz.active ? "إنهاء الاختبار" : "اختبر نفسك"), systemImage: "rectangle.dashed") {
+                    pageFocused = false; laserEnabled = false
+                    if workspace.answerQuiz.active { workspace.endAnswerQuiz() }
+                    else {
+                        editingTarget = .document
+                        if notesExpanded || typeSize >= .accessibility3 { notesExpanded = false; splitNotes = false }
+                        _ = workspace.beginAnswerQuiz()
+                    }
+                }.accessibilityIdentifier("answerQuiz").accessibilityValue(workspace.answerQuiz.active ? "on" : "off")
             }.accessibilityIdentifier("studyToolsMenu")
             Section("الملاحظات") {
                 Button("تقسيم المستند والملاحظات", systemImage: "rectangle.split.2x1", action: toggleNotesSplit)
@@ -950,6 +960,16 @@ struct ShareDocument: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 final class ResizingPDFView: PDFView {
+    // Project only quiz controls while answers are covered. PDFKit's source
+    // text/selection accessibility must not bypass the independent masks.
+    var quizAccessibilityElements: [Any]?
+    override var accessibilityElements: [Any]? {
+        get {
+            if let quizAccessibilityElements { return quizAccessibilityElements }
+            return super.accessibilityElements
+        }
+        set { super.accessibilityElements = newValue }
+    }
     #if DEBUG
     // Weak, read-only AX transport for the dedicated native regression. It does
     // not subscribe to changes, retain the coordinator, or update the canvas.
@@ -1339,6 +1359,7 @@ struct NativePDF: UIViewRepresentable {
         if view.isHidden != hidden { view.isHidden = hidden }
         view.accessibilityElementsHidden = hidden
         if view.document !== workspace.document {
+            context.coordinator.clearAnswerMaskSurfaces()
             for canvas in context.coordinator.canvases.values { canvas.delegate = nil; canvas.resignFirstResponder() }
             context.coordinator.canvases.removeAll(); context.coordinator.lastStrokeCounts.removeAll()
             context.coordinator.resetInkTracking()
@@ -1347,9 +1368,11 @@ struct NativePDF: UIViewRepresentable {
                 if let view = view as? ResizingPDFView { view.navigate(to: page) } else { view.go(to: page) }
             }
         }
-        context.coordinator.setDrawing(workspace.tool == .ink || workspace.tool == .lasso, assistShapes: shapePreferences.enabled)
+        context.coordinator.setDrawing(!workspace.answerQuiz.active && (workspace.tool == .ink || workspace.tool == .lasso), assistShapes: shapePreferences.enabled)
+        context.coordinator.refreshAnswerMaskSurfaces()
     }
     static func dismantleUIView(_ view: PDFView, coordinator: Coordinator) {
+        coordinator.clearAnswerMaskSurfaces()
         coordinator.flushPendingInk()
         for canvas in coordinator.canvases.values { canvas.delegate = nil }
         view.pageOverlayViewProvider = nil
@@ -1357,6 +1380,11 @@ struct NativePDF: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, PDFPageOverlayViewProvider, PKCanvasViewDelegate, UIGestureRecognizerDelegate {
         let workspace: PDFWorkspace
         var canvases: [Int: LassoCanvas] = [:]
+        var answerMaskSurfaces: [Int: AnswerMaskSurface] = [:]
+        var answerMaskSourceIDs: [UUID] = []
+        var answerMaskSourceDocument: ObjectIdentifier?
+        var answerMaskVisibleText: [Int: (signature: String, text: String?)] = [:]
+        var refreshingAnswerMasks = false
         var copiedInk: PKDrawing?
         private let textHighlighter = PDFTextHighlighter()
         private var pendingTextHighlights: [Int: TextHighlightPageCache] = [:]
@@ -1387,6 +1415,7 @@ struct NativePDF: UIViewRepresentable {
                 #endif
                 activateCurrentCanvas()
             }
+            if workspace.answerQuiz.active { refreshAnswerMaskSurfaces() }
         }
         @objc func tap(_ gesture: UITapGestureRecognizer) {
             guard let view = workspace.view else { return }
@@ -1403,6 +1432,7 @@ struct NativePDF: UIViewRepresentable {
                 !(otherGestureRecognizer is UIPanGestureRecognizer)
         }
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard !workspace.answerQuiz.active else { return false }
             guard gestureRecognizer is UIPanGestureRecognizer else { return (workspace.tool != .ink && workspace.tool != .lasso) }
             guard workspace.tool == .text, let view = workspace.view,
                   let page = view.page(for: gestureRecognizer.location(in: view), nearest: false),
@@ -1428,14 +1458,15 @@ struct NativePDF: UIViewRepresentable {
             #if DEBUG
             NativeInkOwnershipTrace.record(19)
             #endif
-            if let view = workspace.view, view.isInMarkupMode != value { view.isInMarkupMode = value }
+            let markup = value || workspace.answerQuiz.active
+            if let view = workspace.view, view.isInMarkupMode != markup { view.isInMarkupMode = markup }
             let toolChanged = appliedBrush != workspace.brush || appliedColor != workspace.inkColor || appliedWidth != workspace.inkWidth
             #if DEBUG
             if toolChanged { NativeInkOwnershipTrace.record(20) }
             #endif
             for canvas in canvases.values {
-                canvas.enableLasso(workspace.tool == .lasso)
-                canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso,
+                canvas.enableLasso(workspace.tool == .lasso && !workspace.answerQuiz.active)
+                canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso && !workspace.answerQuiz.active,
                     ruler: workspace.inkRuler, brush: workspace.brush, color: UIColor(workspace.inkColor), width: workspace.inkWidth,
                     enabled: value, writable: workspace.canWriteInk(on: canvas.tag), assistShapes: assistShapes)
             }
@@ -1490,7 +1521,7 @@ struct NativePDF: UIViewRepresentable {
             } catch { canvas.isUserInteractionEnabled = false }
             canvas.delegate = self
             canvas.accessibilityValue = String(canvas.drawing.strokes.count)
-            canvas.enableLasso(workspace.tool == .lasso)
+            canvas.enableLasso(workspace.tool == .lasso && !workspace.answerQuiz.active)
             canvas.selectionChanged = { [weak workspace, weak canvas] _ in
                 DispatchQueue.main.async {
                     guard let workspace, let canvas, canvas.tag == workspace.page - 1 else { return }
@@ -1560,14 +1591,16 @@ struct NativePDF: UIViewRepresentable {
                     }
                 }
             }
-            canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso,
+            canvas.precisionInk.configure(mode: workspace.inkGeometry, selection: workspace.tool == .lasso && !workspace.answerQuiz.active,
                 ruler: workspace.inkRuler, brush: workspace.brush, color: UIColor(workspace.inkColor), width: workspace.inkWidth,
                 enabled: enabled, writable: workspace.canWriteInk(on: index), assistShapes: assistShapes)
             lastStrokeCounts[index] = canvas.drawing.strokes.count
             canvases[index] = canvas
+            if workspace.answerQuiz.active { configureAnswerMaskSurface(on: canvas) }
             return canvas
         }
         func pdfView(_ view: PDFView, willDisplayOverlayView overlayView: UIView, for page: PDFPage) {
+            if workspace.answerQuiz.active, let canvas = overlayView as? LassoCanvas { configureAnswerMaskSurface(on: canvas); projectAnswerMaskAccessibility() }
             if enabled {
                 #if DEBUG
                 NativeInkOwnershipTrace.record(12)

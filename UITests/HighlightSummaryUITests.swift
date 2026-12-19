@@ -78,6 +78,14 @@ final class HighlightSummaryUITests: XCTestCase {
         count(app.buttons["inkTool"], equals: 1)
         revealInk("inkUndo", in: app).tap(); count(app.buttons["inkTool"], equals: 0)
         revealInk("inkRedo", in: app).tap(); count(app.buttons["inkTool"], equals: 1)
+        // The presentation focus fix must restore NEW native contact as well
+        // as retain the existing Undo entries after the real summary closes.
+        let canvas = app.otherElements["pdfCanvas"]
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.63)).press(forDuration: 0.1,
+            thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.63)))
+        count(app.buttons["inkTool"], equals: 2)
+        revealInk("inkUndo", in: app).tap(); count(app.buttons["inkTool"], equals: 1)
+        revealInk("inkRedo", in: app).tap(); count(app.buttons["inkTool"], equals: 2)
         capture("F07-Actual-Source-Jump-Preserves-Native-History")
     }
     func testEnglishSummaryCreatesAStoredOriginalFlashcardAndPresentsTheRealPDFShareSheet() {

@@ -29,6 +29,7 @@ enum ProductionReviewFixtures {
         guard notes.select(first), notes.saved, notes.error == nil else { throw CocoaError(.fileWriteUnknown) }
     }
     private static func mixedPDF() -> Data {
+        if ProcessInfo.processInfo.arguments.contains("--test-answer-masks") { return answerMaskPDF() }
         let bounds = CGRect(x: 0, y: 0, width: 650, height: 900)
         return UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
             for number in 1...5 {
@@ -63,6 +64,18 @@ enum ProductionReviewFixtures {
                     }
                     picture.draw(in: CGRect(x: 55, y: 180, width: 540, height: 450))
                 }
+            }
+        }
+    }
+    private static func answerMaskPDF() -> Data {
+        let bounds = CGRect(x: 0, y: 0, width: 650, height: 900)
+        return UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+            for number in 1...5 {
+                context.beginPage(); UIColor.white.setFill(); context.cgContext.fill(bounds)
+                let text = number == 1 ? "MASKANSWER42" : "PAGE\(number)ANSWER\(number * 21)"
+                let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 30), .foregroundColor: UIColor.black]
+                let size = (text as NSString).size(withAttributes: style)
+                (text as NSString).draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: style)
             }
         }
     }

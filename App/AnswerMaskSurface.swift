@@ -21,6 +21,7 @@ import SwiftUI
     private var sourceText: ((UUID) -> String?)?
     private let shield = CAShapeLayer(), draft = CAShapeLayer()
     private var dragStart: CGPoint?
+    private let coordinatedScrolls = NSHashTable<UIScrollView>.weakObjects()
     private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(activate(_:)))
 
@@ -60,6 +61,11 @@ import SwiftUI
         tap.isEnabled = !blocksUncalibratedSource && mode == .study
     }
     private var replacing: UUID? { if case let .replace(id) = mode { return id }; return nil }
+    func coordinateScrolling(with scroll: UIScrollView) {
+        guard !coordinatedScrolls.contains(scroll) else { return }
+        scroll.panGestureRecognizer.require(toFail: pan)
+        coordinatedScrolls.add(scroll)
+    }
     private func path(_ region: AnswerMaskRegion) -> CGPath? {
         guard let mapping, let points = AnswerMaskGeometry.corners(region, crop: crop, mapping: mapping), let first = points.first else { return nil }
         let path = CGMutablePath(); path.move(to: first)
